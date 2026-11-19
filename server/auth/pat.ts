@@ -27,6 +27,7 @@ export interface PatContext {
   scopes: ReadonlySet<PatScope>;
   allBoards: boolean;
   tabIds: ReadonlySet<string>;
+  expiresAt: Date;
 }
 
 declare module 'fastify' {
@@ -91,7 +92,7 @@ export async function authenticatePat(req: FastifyRequest, reply: FastifyReply, 
     .catch(() => {});
 
   const scopes = new Set(((row.scopes as unknown[]) ?? []).filter(isPatScope));
-  req.pat = { id: row.id, label: row.label, scopes, allBoards: row.allBoards, tabIds: new Set(row.tabIds) };
+  req.pat = { id: row.id, label: row.label, scopes, allBoards: row.allBoards, tabIds: new Set(row.tabIds), expiresAt: row.expiresAt };
   // Never 'admin': even if the owner is a platform admin, a token must not carry that (D4).
   req.user = { id: row.userId, email: row.email, role: 'member', totpEnabled: row.totpEnabled };
 

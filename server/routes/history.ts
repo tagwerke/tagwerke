@@ -13,10 +13,10 @@ import { requireBoardRole, paramTabId } from '../auth/boards.ts';
 import { nextCursor, olderThan, pageLimit } from '../lib/cursor.ts';
 
 /** Resolve the board that owns the task named in the route param. */
-async function taskBoard(req: FastifyRequest): Promise<string | undefined> {
+async function taskBoard(req: FastifyRequest): Promise<string | null> {
   const { id } = req.params as { id: string };
   const rows = await db.select({ homeTabId: schema.tasks.homeTabId }).from(schema.tasks).where(eq(schema.tasks.id, id)).limit(1);
-  return rows[0]?.homeTabId;
+  return rows[0]?.homeTabId ?? null;
 }
 
 /** `?cursor=&limit=` on a history read. A busy board fills a page in minutes once agents write to it. */

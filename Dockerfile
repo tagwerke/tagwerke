@@ -40,6 +40,8 @@ COPY server ./server
 # shared/ is imported by the server at runtime (e.g. shared/rank.ts from
 # server/routes/tasks.ts) — tsx resolves it from source, so it must ship too.
 COPY shared ./shared
+# The Claude Code skill, served at /api/skill.md (server/lib/skill.ts).
+COPY docs/claude-code ./docs/claude-code
 EXPOSE 5174
 # Runs `tsx server/index.ts` (see package.json "start"): migrates, then serves.
 CMD ["npm", "run", "start"]

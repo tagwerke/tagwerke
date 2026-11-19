@@ -17,6 +17,8 @@ import { seedUser } from '../lib/seed.ts';
 import { recordAudit } from '../lib/audit.ts';
 import { sendEmail, appUrl, passwordResetEmail, mailStatus } from '../lib/email.ts';
 import { requireAuth } from './guard.ts';
+import { authenticatePat, patFromHeader } from './pat.ts';
+import { instanceUrl, skillVersion } from '../lib/skill.ts';
 import { getOidc } from './oidc.ts';
 import { newSecret, otpauthURL, verifyTotp, newBackupCodes, hashCodes, consumeBackupCode } from '../lib/totp.ts';
 import QRCode from 'qrcode';
@@ -318,7 +320,28 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     return reply.send({ ok: true });
   });
 
-  app.get('/api/me', async (req, reply) => {
+  // With a personal access token: who the agent is acting as, and what its token can do
+  // (AGENT_DX_PLAN.md item a), so it can assign to "me", read "my" tasks and warn before the token
+  // expires. `skill.version` is the served skill's (lib/skill.ts): a different one means the agent's
+  // installed copy is stale. A cookie session gets exactly what it always did.
+  app.get('/api/me', { config: { pat: 'read' } }, async (req, reply) => {
+    const patToken = patFromHeader(req);
+    if (patToken) {
+      if (!(await authenticatePat(req, reply, patToken))) return reply;
+      const u = req.user!;
+      const pat = req.pat!;
+      const base = instanceUrl(req);
+      return reply.send({
+        user: { id: u.id, email: u.email, name: u.email.split('@')[0] },
+        token: {
+          label: pat.label,
+          scopes: [...pat.scopes],
+          boards: pat.allBoards ? 'all' : [...pat.tabIds],
+          expiresAt: pat.expiresAt.toISOString(),
+        },
+        skill: { version: skillVersion(), url: `${base}/api/skill.md` },
+      });
+    }
     const user = await resolveUser(req);
     if (!user) return reply.code(401).send({ error: 'unauthenticated' });
     return reply.send({ user });

@@ -37,25 +37,25 @@ const patchBody = z.object({
 });
 
 /** The board owning the task named in `:id` — but only while the task is live (not trashed). */
-async function taskBoard(req: FastifyRequest): Promise<string | undefined> {
+async function taskBoard(req: FastifyRequest): Promise<string | null> {
   const { id } = req.params as { id: string };
   const rows = await db
     .select({ homeTabId: schema.tasks.homeTabId })
     .from(schema.tasks)
     .where(and(eq(schema.tasks.id, id), isNull(schema.tasks.deletedAt)))
     .limit(1);
-  return rows[0]?.homeTabId;
+  return rows[0]?.homeTabId ?? null;
 }
 
 /** The board owning the comment named in `:id`. Denormalized on the row, so one lookup. */
-async function commentBoard(req: FastifyRequest): Promise<string | undefined> {
+async function commentBoard(req: FastifyRequest): Promise<string | null> {
   const { id } = req.params as { id: string };
   const rows = await db
     .select({ tabId: schema.taskComments.tabId })
     .from(schema.taskComments)
     .where(eq(schema.taskComments.id, id))
     .limit(1);
-  return rows[0]?.tabId;
+  return rows[0]?.tabId ?? null;
 }
 
 type CommentRow = typeof schema.taskComments.$inferSelect;

@@ -61,14 +61,14 @@ const REVERTABLE_FIELDS = ['text', 'description', 'status', 'assigneeId', 'date'
 type RevertableField = (typeof REVERTABLE_FIELDS)[number];
 
 /** Resolve a task's home board (for routes whose body doesn't carry it). */
-async function taskBoard(req: FastifyRequest): Promise<string | undefined> {
+async function taskBoard(req: FastifyRequest): Promise<string | null> {
   const { id } = req.params as { id: string };
   const rows = await db
     .select({ homeTabId: schema.tasks.homeTabId })
     .from(schema.tasks)
     .where(eq(schema.tasks.id, id))
     .limit(1);
-  return rows[0]?.homeTabId;
+  return rows[0]?.homeTabId ?? null;
 }
 
 export const priority = z.union([z.literal(1), z.literal(2), z.literal(3)]);

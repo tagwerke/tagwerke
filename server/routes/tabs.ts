@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { db, schema } from '../db/client.ts';
 import { requireAuth } from '../auth/guard.ts';
 import { patAddBoard, patReaches } from '../auth/pat.ts';
@@ -15,6 +15,7 @@ import { ensureCurrentSprint } from '../lib/sprints.ts';
 import { insertBoardStates, planStates, seedBoardStates } from '../lib/boardStates.ts';
 import { insertBoardFields, planFields } from '../lib/boardFields.ts';
 import { WALLPAPERS } from '../../shared/wallpaper.ts';
+import { mentionedTaskIds, notesToMarkdown } from '../lib/notesMarkdown.ts';
 
 // Opt-in per-board guardrails (AUDIT_IMPLEMENTATION_PLAN §F4). Admin-only to change.
 const settingsBody = z.object({
@@ -93,6 +94,24 @@ export async function tabRoutes(app: FastifyInstance): Promise<void> {
           .limit(1)
       )[0];
       if (!row) return reply.code(404).send({ error: 'not found' });
+      // `?format=markdown` (AGENT_DX_PLAN.md item f): the same document as Markdown, for an agent.
+      // A mentioned task shows its title only when the caller could read that task anyway.
+      if ((req.query as { format?: string }).format === 'markdown') {
+        const ids = mentionedTaskIds(row.docJSON);
+        const titles = new Map<string, string>();
+        if (ids.length) {
+          const rows = await db
+            .select({ id: schema.tasks.id, text: schema.tasks.text, tabId: schema.tasks.homeTabId })
+            .from(schema.tasks)
+            .innerJoin(
+              schema.boardMembers,
+              and(eq(schema.boardMembers.tabId, schema.tasks.homeTabId), eq(schema.boardMembers.userId, req.user!.id)),
+            )
+            .where(and(inArray(schema.tasks.id, ids), isNull(schema.tasks.deletedAt)));
+          for (const t of rows) if (patReaches(req, t.tabId)) titles.set(t.id, t.text);
+        }
+        return reply.send({ markdown: notesToMarkdown(row.docJSON, titles), docVersion: row.docVersion });
+      }
       return reply.send({ docJSON: row.docJSON ?? null, docVersion: row.docVersion });
     },
   );

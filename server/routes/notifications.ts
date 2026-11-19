@@ -83,6 +83,10 @@ export async function notificationRoutes(app: FastifyInstance): Promise<void> {
           ? { latest: newest ? encodeCursor(newest.createdAt, newest.id) : q.after!, more: rows.length === limit }
           : {
               latest: newest ? encodeCursor(newest.createdAt, newest.id) : null,
+              // `more` always means "newer rows than `latest`" (the catch-up sense). A first page
+              // starts at the newest row, so there are none: an agent's first run reads `false`
+              // here instead of a missing key. Older rows are `nextCursor`'s job.
+              more: false,
               nextCursor: nextCursor(rows, limit, (r) => ({ at: r.createdAt, id: r.id })),
             }),
       };

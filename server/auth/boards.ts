@@ -67,7 +67,9 @@ export async function restrictsDeleteToAdmin(tabId: string): Promise<boolean> {
   return s?.restrictDelete === 'admin';
 }
 
-type TabIdResolver = (req: FastifyRequest) => string | undefined | Promise<string | undefined>;
+/** The board a request is about. `undefined`: the request names no board (400). `null`: it names a
+ *  row by path id that isn't there (404, the same answer as a board the caller can't see). */
+export type TabIdResolver = (req: FastifyRequest) => string | null | undefined | Promise<string | null | undefined>;
 
 /** Common resolver: the board id is the `:id` route param. */
 export const paramTabId: TabIdResolver = (req) => (req.params as { id: string }).id;
@@ -80,7 +82,7 @@ export const sprintTabId: TabIdResolver = async (req) => {
     .from(schema.sprints)
     .where(eq(schema.sprints.id, id))
     .limit(1);
-  return rows[0]?.tabId;
+  return rows[0]?.tabId ?? null;
 };
 
 /**
@@ -96,6 +98,11 @@ export function requireBoardRole(min: BoardRole, getTabId: TabIdResolver) {
       return;
     }
     const tabId = await getTabId(req);
+    // A path id that resolves to nothing is a wrong id, not a malformed request (AGENT_DX_PLAN D3).
+    if (tabId === null) {
+      reply.code(404).send({ error: 'not found' });
+      return;
+    }
     if (!tabId) {
       reply.code(400).send({ error: 'missing board reference' });
       return;

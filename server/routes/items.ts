@@ -63,25 +63,25 @@ function itemDTO(row: ItemRow): Record<string, unknown> {
 }
 
 /** Resolver for routes keyed by a `:id` that is a DOCUMENT id. Same shape as routes/documents.ts. */
-const documentBoard = async (req: FastifyRequest): Promise<string | undefined> => {
+const documentBoard = async (req: FastifyRequest): Promise<string | null> => {
   const { id } = req.params as { id: string };
   const rows = await db
     .select({ tabId: schema.documents.tabId })
     .from(schema.documents)
     .where(eq(schema.documents.id, id))
     .limit(1);
-  return rows[0]?.tabId;
+  return rows[0]?.tabId ?? null;
 };
 
 /** Resolver for `PATCH /api/items/:id`, where `:id` is an ITEM. Denormalized, so one lookup. */
-const itemBoard = async (req: FastifyRequest): Promise<string | undefined> => {
+const itemBoard = async (req: FastifyRequest): Promise<string | null> => {
   const { id } = req.params as { id: string };
   const rows = await db
     .select({ tabId: schema.documentItems.tabId })
     .from(schema.documentItems)
     .where(eq(schema.documentItems.id, id))
     .limit(1);
-  return rows[0]?.tabId;
+  return rows[0]?.tabId ?? null;
 };
 
 export async function itemRoutes(app: FastifyInstance): Promise<void> {

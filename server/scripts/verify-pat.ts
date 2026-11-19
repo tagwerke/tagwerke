@@ -10,6 +10,7 @@ import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
 import { and, eq, inArray } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
+import { isDeepStrictEqual } from 'node:util';
 
 process.env.SESSION_SECRET ??= 'verify-pat-secret-not-used-in-production';
 
@@ -34,6 +35,7 @@ const { accountSudoRoutes } = await import('../routes/sudo.ts');
 const { adminRoutes } = await import('../routes/admin.ts');
 const { authRoutes } = await import('../auth/routes.ts');
 const { seedBoardStates } = await import('../lib/boardStates.ts');
+const { skillRoutes } = await import('../routes/skill.ts');
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: unknown): void {
@@ -100,7 +102,7 @@ async function cleanup(): Promise<void> {
 const app = Fastify();
 await app.register(cookie, { secret: process.env.SESSION_SECRET! });
 registerAuditHook(app);
-for (const r of [authRoutes, stateRoutes, tabRoutes, taskRoutes, sprintRoutes, commentRoutes, memberRoutes, historyRoutes, notificationRoutes, documentRoutes, tokenRoutes, secretRoutes, accountSudoRoutes, adminRoutes]) {
+for (const r of [authRoutes, stateRoutes, tabRoutes, taskRoutes, sprintRoutes, commentRoutes, memberRoutes, historyRoutes, notificationRoutes, documentRoutes, tokenRoutes, secretRoutes, accountSudoRoutes, adminRoutes, skillRoutes]) {
   await app.register(r);
 }
 
@@ -291,8 +293,9 @@ try {
   check('an account-level row (null tabId) is never shown to a token', !ids(await feed(NOTE, tokAll)).includes('n-acct'));
   const asCookie = await feed(NOTE, undefined, ownerCookie);
   check('the cookie session still sees every row, account rows included', ids(asCookie).length === 7 && ids(asCookie).includes('n-acct') && ids(asCookie).includes('n-x1'));
+  check('a first page says more: false (nothing newer than latest), not a missing key', asA.more === false && asCookie.more === false);
   check('unread counts only reachable rows for a token', asA.unread === 4 && asCookie.unread === 7, [asA.unread, asCookie.unread]);
-  check('the cookie response keeps its shape and gains `latest`', JSON.stringify(Object.keys(asCookie).sort()) === JSON.stringify(['latest', 'nextCursor', 'notifications', 'unread']) && asCookie.latest === encodeCursor(T1, 'n-s3') && asCookie.nextCursor === null && ids(asCookie)[0] === 'n-s3');
+  check('the cookie response keeps its shape and gains `latest` and `more`', JSON.stringify(Object.keys(asCookie).sort()) === JSON.stringify(['latest', 'more', 'nextCursor', 'notifications', 'unread']) && asCookie.latest === encodeCursor(T1, 'n-s3') && asCookie.nextCursor === null && ids(asCookie)[0] === 'n-s3');
 
   const notOffered = async (method: string, url: string) => {
     const r = await call(method, url, tokAll, method === 'POST' ? { endpoint: 'x', keys: { p256dh: 'x', auth: 'x' } } : undefined);
@@ -357,6 +360,69 @@ try {
   check('a token cannot upload -> 403', (await code(call('POST', DOCS, tokAll))) === 403);
   const stillThere = await db.select({ id: schema.documents.id, deletedAt: schema.documents.deletedAt }).from(schema.documents).where(eq(schema.documents.id, docA));
   check('...and the document is untouched', stillThere[0]?.deletedAt === null);
+
+  console.log('agent ergonomics (AGENT_DX_PLAN.md)');
+  const me = (await call('GET', '/api/me', tokA)).json() as any;
+  check('a: /api/me answers a token with the user it acts as', me.user?.id === owner && me.user.email === `owner-${owner}@verify.test` && me.user.name === `owner-${owner}`, me);
+  // tokA also reaches the board it created in "board reach" (patAddBoard).
+  check('...and what the token can do', JSON.stringify(me.token?.boards) === JSON.stringify([boardA, newBoard]) && JSON.stringify([...me.token.scopes].sort()) === JSON.stringify(['boards', 'comments', 'tasks']) && me.token.label === 'verify' && !Number.isNaN(Date.parse(me.token.expiresAt)), me.token);
+  check('...an all-boards token says "all"', ((await call('GET', '/api/me', tokAll)).json() as any).token?.boards === 'all');
+  check('...and never leaks the hash or the secret', !JSON.stringify(me).includes(tokA) && !JSON.stringify(me).includes('tokenHash'));
+  check('...a read-only token may ask too', (await code(call('GET', '/api/me', tokRead))) === 200);
+  check('...a bad or expired token -> 401', (await code(call('GET', '/api/me', `${PAT_PREFIX}nope`))) === 401 && (await code(call('GET', '/api/me', expired))) === 401);
+  const meCookie = (await call('GET', '/api/me', undefined, undefined, ownerCookie)).json() as any;
+  check('...a cookie session gets what it always did', JSON.stringify(Object.keys(meCookie)) === JSON.stringify(['user']) && meCookie.user.id === owner, meCookie);
+
+  const ghost = 'no-such-id';
+  check('b: PATCH an unknown task -> 404', (await code(call('PATCH', `/api/tasks/${ghost}`, tokAll, { text: 'x' }))) === 404);
+  check('...DELETE / move / restore an unknown task -> 404', (await code(call('DELETE', `/api/tasks/${ghost}`, tokAll))) === 404 && (await code(call('POST', `/api/tasks/${ghost}/move`, tokAll, { toTabId: boardA }))) === 404 && (await code(call('POST', `/api/tasks/${ghost}/restore`, tokAll))) === 404);
+  check('...its comments and history -> 404', (await code(call('GET', `/api/tasks/${ghost}/comments`, tokAll))) === 404 && (await code(call('GET', `/api/tasks/${ghost}/history`, tokAll))) === 404);
+  check('...an unknown comment or sprint -> 404', (await code(call('PATCH', `/api/comments/${ghost}`, tokAll, { body: 'x' }))) === 404 && (await code(call('PATCH', `/api/sprints/${ghost}`, tokAll, { label: 'x' }))) === 404);
+  check('...a create with no board named is still 400', (await code(call('POST', '/api/tasks', tokAll, { id: nanoid(), text: 'x' }))) === 400);
+
+  const doc = {
+    type: 'doc',
+    content: [
+      { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Plan' }] },
+      { type: 'paragraph', content: [
+        { type: 'text', text: 'Ship ' },
+        { type: 'text', text: 'Friday', marks: [{ type: 'bold' }] },
+        { type: 'text', text: ', see ' },
+        { type: 'text', text: 'spec', marks: [{ type: 'link', attrs: { href: 'https://example.test/spec' } }] },
+        { type: 'text', text: '. Next: ' },
+        { type: 'taskMention', attrs: { id: taskA } },
+        { type: 'text', text: ' and ' },
+        { type: 'taskMention', attrs: { id: taskC } },
+      ] },
+      { type: 'bulletList', content: [
+        { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'one' }] }] },
+        { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'two' }] }] },
+      ] },
+      { type: 'blockquote', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'quoted' }] }] },
+      { type: 'somethingNew', content: [{ type: 'text', text: 'still readable' }] },
+    ],
+  };
+  await db.update(schema.tabs).set({ docJSON: doc }).where(eq(schema.tabs.id, boardA));
+  const titleA = (await db.select({ text: schema.tasks.text }).from(schema.tasks).where(eq(schema.tasks.id, taskA)))[0]!.text;
+  const md = (await call('GET', `/api/tabs/${boardA}/doc?format=markdown`, tokA)).json() as any;
+  const expected = [
+    '## Plan',
+    `Ship **Friday**, see [spec](https://example.test/spec). Next: [${titleA}](task:${taskA}) and [task](task:${taskC})`,
+    '- one\n- two',
+    '> quoted',
+    'still readable',
+  ].join('\n\n') + '\n';
+  check('f: Notes as Markdown', md.markdown === expected && typeof md.docVersion === 'number', md.markdown);
+  check('...a task on a board the token does not reach shows no title', !md.markdown.includes('Task on C'));
+  const mdAll = (await call('GET', `/api/tabs/${boardA}/doc?format=markdown`, tokAll)).json() as any;
+  check('...but one it reaches does', mdAll.markdown.includes(`[Task on C](task:${taskC})`), mdAll.markdown);
+  // jsonb reorders object keys, so compare structure, not strings.
+  check('...without format, the JSON is unchanged', isDeepStrictEqual(((await call('GET', `/api/tabs/${boardA}/doc`, tokA)).json() as any).docJSON, doc));
+
+  const skill = await call('GET', '/api/skill.md');
+  check('g: /api/skill.md is public markdown', skill.statusCode === 200 && String(skill.headers['content-type']).startsWith('text/markdown'), skill.statusCode);
+  check('...carrying the version /api/me reports', typeof me.skill?.version === 'string' && me.skill.version.length === 12 && skill.body.includes(`Skill version: \`${me.skill.version}\``), me.skill);
+  check('...and /api/me points at it', String(me.skill?.url).endsWith('/api/skill.md'));
 } finally {
   await cleanup().catch((e) => console.error('cleanup failed', e));
   await app.close();

@@ -129,14 +129,14 @@ async function documentDTOWithCounts(row: DocumentRow): Promise<Record<string, u
 }
 
 /** Resolver for routes keyed by a `:id` that is a DOCUMENT id: looks up its owning board. */
-const documentBoard = async (req: FastifyRequest): Promise<string | undefined> => {
+const documentBoard = async (req: FastifyRequest): Promise<string | null> => {
   const { id } = req.params as { id: string };
   const rows = await db
     .select({ tabId: schema.documents.tabId })
     .from(schema.documents)
     .where(eq(schema.documents.id, id))
     .limit(1);
-  return rows[0]?.tabId;
+  return rows[0]?.tabId ?? null;
 };
 
 /** Bytes currently counted against a board's quota. Soft-deleted rows still occupy the bucket. */

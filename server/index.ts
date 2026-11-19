@@ -36,6 +36,7 @@ import { secretRoutes, publicSecretRoutes } from './routes/secrets.ts';
 import { orgRoutes, ORG_ID } from './routes/org.ts';
 import { activityRoutes } from './routes/activity.ts';
 import { notificationRoutes } from './routes/notifications.ts';
+import { skillRoutes } from './routes/skill.ts';
 import { registerAuditHook } from './lib/audit.ts';
 import { helmetOptions } from './lib/security.ts';
 import { registerWebsocket } from './ws.ts';
@@ -142,6 +143,7 @@ await app.register(tokenRoutes);
 await app.register(orgRoutes);
 await app.register(activityRoutes);
 await app.register(notificationRoutes);
+await app.register(skillRoutes);
 
 // Realtime socket (live updates). Authenticates off the session cookie registered above;
 // must come after @fastify/cookie. Same process/port — no extra container.
