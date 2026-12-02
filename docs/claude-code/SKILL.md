@@ -57,31 +57,86 @@ tgw $TAGWERKE_URL/api/me
   skill has changed since it was installed: tell the user and offer to re-run the install command
   from *Setup* step 6.
 
-Then list what you can reach (this is also how you find ids), and catch up (see *Working alongside
-other people's agents*):
+Then learn what exists, once per session, and catch up (see *Working alongside other people's
+agents*):
 
 ```sh
-tgw $TAGWERKE_URL/api/state > /tmp/tgw-state.json
-jq -r '.tabs | to_entries[] | "\(.key)\t\(.value.name)\t\(.value.role)"' /tmp/tgw-state.json   # boards
-jq -r '.sprintsByBoard["BOARD_ID"][] | "\(.id)\t\(.label)\t\(.isCurrent)"' /tmp/tgw-state.json  # sprints
-jq -r '.membersByBoard["BOARD_ID"][] | "\(.id)\t\(.email)"' /tmp/tgw-state.json                 # people
-jq -r '.statesByBoard["BOARD_ID"][] | "\(.key)\t\(.category)\t\(.label)\t\(.description // "")"' /tmp/tgw-state.json  # task states
-jq -r '(.fieldsByBoard["BOARD_ID"] // [])[] | "\(.key)\t\(.type)\t\(.label)"' /tmp/tgw-state.json  # custom fields
-jq -r '.tasks[] | select(.homeTabId=="BOARD_ID") | "\(.id)\t\(.status)\t\(.parentTaskId // "-")\t\(.text)"' /tmp/tgw-state.json
+tgw $TAGWERKE_URL/api/catalog
 ```
 
-`/api/state` returns: `tabs` (boards, with your `role`), `tasks` (every task, keyed by id),
-`membersByBoard`, `sprintsByBoard`, `statesByBoard`, `fieldsByBoard`, `commentCounts`, and `projects` (your own categories). Only boards
-the token reaches appear. If a board you expect is missing, the token wasn't ticked for it — ask the
-user for a new token; don't guess ids.
+`/api/catalog` lists the boards the token reaches, each with your `role`, its `taskCount`, its
+`sprints` (the current one and two on each side), `states` (key, label, category), `fields` (key,
+label, type) and `members` (id, name, email), plus `today` and the search `qualifiers`. It has no
+tasks and no Notes. If a board you expect is missing, the token wasn't ticked for it: ask the user
+for a new token, and don't guess ids.
+
+## Finding tasks: search, don't download
+
+Ask the server for the tasks you need, and fetch one task when you need all of it:
+
+```sh
+tgw -G "$TAGWERKE_URL/api/tasks" --data-urlencode 'q=board:"Leads Bristol" is:active assignee:me'
+tgw "$TAGWERKE_URL/api/tasks/TASK_ID"    # one task: description, fields, ancestors, sub-tasks, last 20 comments
+```
+
+Pass `q` with `--data-urlencode` (it has quotes, colons and spaces). Words match the title and
+description, fragments too (`dent` finds "Dental"). Qualifiers narrow:
+
+| Qualifier | Takes | Meaning |
+|---|---|---|
+| `board:` | name or id | Only these boards. Without it: every board you reach. |
+| `status:` | state key or label | The state, on the boards in scope. |
+| `is:` | `open` `active` `waiting` `done` `closed` `overdue` | State category; `overdue` = due before today and not done/closed. |
+| `assignee:` | `me`, `none`, name, email, id | Who it's assigned to. |
+| `sprint:` | `current`, `previous`, `next`, `none`, label, id | Relative names are per board. `none` = backlog. |
+| `due:` `created:` `updated:` | `YYYY-MM-DD` or `today`, with `>` `>=` `<` `<=` or `a..b` | Dates. |
+| `priority:` | `1`–`3`, comparisons | `3` is highest. |
+| `parent:` | task id, `none` | Direct children; `none` = top level. |
+| `under:` | task id | The whole subtree below it. |
+| `has:` / `no:` | `due` `assignee` `sprint` `priority` `description` `subtasks` | Has a value, or not. |
+| `in:comments` | | Words also match comments. |
+| `sort:` | `updated` `due` `priority` `created` `rank`, optional `-asc`/`-desc` | Default `updated-desc`. `rank` is board order, one board only. |
+| a field key | text: part of the value · number: `7`, `>7`, `5..9` · `*`: any value | A board's custom field (`fit:>=7`, `website:*`). `-website:*` = empty. |
+
+Qualifiers AND together; a comma ORs inside one (`status:todo,blocked`); a leading `-` negates
+(`-assignee:me`, `-cancelled`); `"quoted text"` is one word or one value. Status is never filtered for
+you: add `-is:done -is:closed` (or `is:open,active,waiting`) when you want only live work.
+
+```text
+board:"Leads Bristol" is:active assignee:me sprint:current
+is:overdue -is:closed sort:due
+under:t_ab12cd34 is:open
+website:* fit:>=7 city:bristol
+invoice in:comments updated:>2026-11-25
+board:Ops no:assignee -is:done -is:closed
+```
+
+The answer says how it read the query (`understood`: check it), then `total`, `showing` and `tasks`.
+When there are more, `nextCursor` and a `hint` come along: pass `--data-urlencode "cursor=…"` with the
+**same** `q` for the next page, or narrow the query. Pages are 25 tasks (`limit=` up to 100). Each task
+is compact: `id`, `title`, `board`, `status` (label), `category`, `assignee`, `due`, `priority`,
+`sprint`, `parent`, counts of `subtasks` and `comments`, `updated`, the ids you need to write back
+(`assigneeId`, `sprintId`, `homeTabId`), and `match`, a short stretch of description or comment where
+a word hit when it wasn't in the title. Empty keys are left out. Add `view=full` for the description,
+the custom `fields` (with labels), `statusKey`, `created` and `createdBy`. Add `count=status` (or
+`assignee`, `sprint`, `board`, `priority`) to get totals instead of tasks: the cheap answer to "how
+many…".
+
+A search mistake is a 400 that says what to change: `bad_query` (`message`, the token `at` fault),
+`unknown_qualifier` (lists the `qualifiers` and the `fields` in scope), `ambiguous` (a name matched
+several boards or people: `matches` has their ids), `not_found_in_scope` (lists what's `valid`),
+`bad_cursor` (start over without the cursor).
+
+**Search, don't download.** `/api/state` returns every task on every board plus every board's Notes;
+use it only when you truly need all of it.
 
 ## Tasks
 
 A task has: `text` (the title), `description`, `status`, `assigneeId`, `date`
 (due, `YYYY-MM-DD`), `priority`, `parentTaskId`, `sprintId`, `fields`, and a board (`homeTabId`).
 
-- **status**: statuses are per board; read `statesByBoard[BOARD_ID]` (key, label, description,
-  category) and only send a `key` from it. Use the category, not the label, to decide what a state
+- **status**: statuses are per board; read the board's `states` in `/api/catalog` (key, label,
+  category, description) and only send a `key` from it. Use the category, not the label, to decide what a state
   means: `open` (not started), `active` (being worked on), `waiting` (stalled on someone or something),
   `done` (finished), `closed` (dropped or lost). The description says what the state means on that
   board. A 400 `unknown_status` lists the valid ones. A `hidden` state is valid but not offered for
@@ -89,13 +144,14 @@ A task has: `text` (the title), `description`, `status`, `assigneeId`, `date`
   `cancelled`), but check: a lead-gen board may have `Contacted` / `Won` instead. When you move a task
   to a `waiting` state, say who or what it waits on in a comment.
 - **priority**: `3` is the **highest** (shown "!!!"), `1` the lowest. Not the P1-is-urgent convention.
-- **assignee** must be a member of that board (ids from `membersByBoard`). There are no
+- **assignee** must be a member of that board (ids from the board's `members` in `/api/catalog`). There are no
   labels or tags: if a person isn't a member, put their name in the title.
 - **sub-tasks**: set `parentTaskId` to a task on the **same board**; up to 4 levels deep. Create the
   parent before its children. Children do not inherit sprint or due date, and a parent's status does
   not follow its children.
-- **sprint**: `sprintId` from `sprintsByBoard`, or omit/`null` for the backlog.
-- **fields**: a board's own fields, from `fieldsByBoard[BOARD_ID]` (key, label, type). Send
+- **sprint**: `sprintId` from the board's `sprints` in `/api/catalog` (older ones: `GET /api/tabs/BOARD_ID/sprints`),
+  or omit/`null` for the backlog.
+- **fields**: a board's own fields, from the board's `fields` in `/api/catalog` (key, label, type). Send
   `"fields": {"KEY": value}` with keys from that list only. Types: `url` (absolute `http(s)://`),
   `email`, `phone` (digits, spaces, `+()-.`), `number` (a JSON number, not a string) and `text`
   (≤500 characters). A write changes only the keys you send; `null` or `""` clears one. A board with no
@@ -217,7 +273,7 @@ delete (`DELETE /api/comments/{id}`) **only your own** comments, and only throug
 Other people on your boards may run agents too. You coordinate through **comments on tasks**: no
 side channel, no messages to relay. Five rules:
 
-1. **Catch up before you write.** Right after `/api/state`, read what's new for your user (below),
+1. **Catch up before you write.** Right after `/api/catalog`, read what's new for your user (below),
    then the full thread of every task it points to. The notification `body` is a cut-off preview.
 2. **Leave the overview on the task you worked on.** What changed, why, what's still open. One
    comment per task per session, not one per edit. Work across several tasks goes on their parent.
@@ -274,7 +330,7 @@ jq -r '.cursor' /tmp/tgw-changes.json > ~/.tagwerke-changes
 ```
 
 Tasks only: comments arrive through the notification feed and the task's thread. `more: true` means
-more than 500 changed; re-read `/api/state` instead of paging.
+more than 500 changed; search `updated:>=YYYY-MM-DD` instead of paging.
 
 **Tip for the human:** a skill only loads when Tagwerke comes up. To catch up at the start of every
 session, add one line to your own `~/.claude/CLAUDE.md`: *"At the start of a session, if
@@ -353,12 +409,12 @@ them in the app.
 
 ## Working rules
 
-- **Look before you write.** Fetch `/api/state` first; match existing tasks by title/id before creating,
-  to avoid duplicates.
+- **Look before you write.** Search first (by title words, `parent:`, `under:`); match existing tasks by
+  title/id before creating, to avoid duplicates.
 - **Show a plan for anything bigger than a couple of edits** (an indented outline of parents and
   sub-tasks, with what you'll create/change) and get a yes before writing. Then write one task at a
-  time, parents before children, and re-read the board to confirm — including that each child shows
-  the right `parentTaskId` (the `-` in the third column of the listing means it landed flat).
+  time, parents before children, and re-read the board to confirm — including that each child landed
+  under its parent (`under:PARENT_ID` lists the subtree; a child that shows up in `parent:none` landed flat).
 - **Reconciling an external list (artifact, doc, spreadsheet) with a board:** map the source's
   hierarchy first, then match against existing tasks by title/id, then create or re-parent. Finishing
   with everything at the top level is a failed import even if every task exists.
@@ -377,11 +433,13 @@ them in the app.
 | `403 not available to tokens` | That route is deliberately closed to tokens (see above). |
 | `403 insufficient scope` | The token wasn't ticked to write this kind of thing. New token. |
 | `403 insufficient permission` | You're only a viewer on that board. |
-| `404 not found` | The token doesn't reach that board (not ticked), or the id (task, comment, sprint, document) doesn't exist. Check `/api/state`. |
-| `429` | Too many requests: creating tasks is limited to 60 a minute. Wait a minute and carry on from where it stopped; with stable ids, re-sending the ones already made is harmless. |
+| `404 not found` | The token doesn't reach that board (not ticked), or the id (task, comment, sprint, document) doesn't exist. Check `/api/catalog`. |
+| `429` | Too many requests: creating tasks is limited to 60 a minute, searching to 120. Wait a minute and carry on from where it stopped; with stable ids, re-sending the ones already made is harmless. |
 | `400 unknown_status` | That status key isn't one of this board's states. `valid` lists them (key, label, category). |
 | `409 states_unmapped` | A move needs a `states` mapping for the statuses the destination lacks (see *Other task actions*). |
 | `400 unknown_field` | That key isn't one of this board's fields. `valid` lists them (key, label, type). |
 | `400 invalid_field` | The value doesn't fit the field's type. `key` and `type` say which. |
+| `400 bad_query` `unknown_qualifier` `ambiguous` `not_found_in_scope` `bad_cursor` | A search the server couldn't read; the body says what to change (see *Finding tasks*). |
+| `503 timeout` | A search ran too long. Narrow it with `board:` or `status:`, or use fewer words. |
 | `409 id_taken` | `POST /api/tasks` with an id that belongs to a task on another board. |
 | `400 …` | The body was invalid (e.g. assignee not on the board, parent on another board, nesting too deep). |

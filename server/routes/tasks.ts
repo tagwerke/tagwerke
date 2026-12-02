@@ -18,6 +18,8 @@ import { labelOf, liveStates, resolveStatus, statesOf, unknownStatusBody, withSt
 import { carryFields, fieldChanges, liveFields, mergeFieldsSql, resolveFieldWrite, valuesOf } from '../lib/boardFields.ts';
 import { normalizeValue, type FieldValues } from '../../shared/fields.ts';
 import type { FieldChange } from '../lib/audit.ts';
+import { compactTask, fullTask, getTaskDetail, plainSearch, reachableBoards, searchTasks } from '../lib/taskSearch.ts';
+import { commentDTO, liveTaskBoard } from './comments.ts';
 
 /** Sibling order key. Validated on the way in — a malformed rank would corrupt every view's order
  *  silently, and it costs nothing to reject it at the edge. See shared/rank.ts. */
@@ -322,6 +324,47 @@ export async function parentRefusal(
 
 export async function taskRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', requireAuth);
+
+  // Search (AGENT_SEARCH_PLAN S1): `GET /api/tasks?q=…`, the grammar in shared/taskQuery.ts. Covers
+  // every board the caller is a member of and the token reaches. `view=full` adds descriptions and
+  // fields; `count=<dimension>` answers totals instead of tasks.
+  app.get(
+    '/api/tasks',
+    { config: { pat: 'read', rateLimit: { max: 120, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const qs = req.query as Record<string, unknown>;
+      const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
+      const view = str(qs.view) ?? 'compact';
+      if (view !== 'compact' && view !== 'full') return reply.code(400).send({ error: 'bad_query', message: 'view takes compact or full' });
+      const boards = await reachableBoards(req.user!.id, (tabId) => patReaches(req, tabId));
+      const res = await searchTasks(
+        { userId: req.user!.id, boards },
+        { q: str(qs.q), limit: str(qs.limit), cursor: str(qs.cursor), count: str(qs.count) },
+      );
+      if (!res.ok) return reply.code(res.status).send(res.body);
+      return plainSearch(res.result, view);
+    },
+  );
+
+  // One task in full (AGENT_SEARCH_PLAN S2): its fields, its ancestors, its children and its latest
+  // comments. A trashed task, or one on a board the caller can't see, is 404 like an unknown id.
+  app.get(
+    '/api/tasks/:id',
+    { preHandler: requireBoardRole('viewer', liveTaskBoard), config: { pat: 'read' } },
+    async (req, reply) => {
+      const { id } = req.params as { id: string };
+      const d = await getTaskDetail(req.boardScope!, id);
+      if (!d) return reply.code(404).send({ error: 'not found' });
+      return {
+        task: fullTask(d.ctx, d.row),
+        path: d.path.map((p) => ({ id: p.id, title: p.title })),
+        children: d.children.map((c) => compactTask(d.ctx, c)),
+        ...(d.childrenTotal > d.children.length ? { childrenTotal: d.childrenTotal, hint: `more children: search parent:${id}` } : {}),
+        comments: d.comments.map((c) => commentDTO(c.c, c.email)),
+        commentsTotal: d.commentsTotal,
+      };
+    },
+  );
 
   // Editor on the TARGET board (body.homeTabId): you can only place a task in a board
   // you can edit.

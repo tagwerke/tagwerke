@@ -51,11 +51,17 @@ token can't upload, delete or restore documents.
 
 ```sh
 export TAGWERKE_TOKEN=tgw_pat_...
-curl -H "Authorization: Bearer $TAGWERKE_TOKEN" https://your-tagwerke/api/state
+curl -H "Authorization: Bearer $TAGWERKE_TOKEN" https://your-tagwerke/api/catalog
 ```
 
-`/api/state` is the way to find board, sprint and member ids. Board creation needs one of your
-category ids from its `projects` map.
+Three calls cover reading:
+
+- `GET /api/catalog`: the boards the token reaches, with their sprints, states, fields and members.
+- `GET /api/tasks?q=…`: search, e.g. `q=board:"Leads Bristol" is:active assignee:me` (25 per page).
+- `GET /api/tasks/{id}`: one task in full, with its sub-tasks and latest comments.
+
+`/api/state` still returns everything at once. Board creation needs one of your category ids from its
+`projects` map.
 
 ## Using a token from Claude Code
 
@@ -66,7 +72,8 @@ write your boards directly (tasks, sub-tasks, comments, sprints) with the right 
 ## Board API tokens
 
 For a project's agent. Pick **comment** and/or **create and edit tasks** when you create it. The agent
-reads its board and works through `/api/agent/*` (see the Agent API notes). It cannot mark a task
+reads its board and works through `/api/agent/*` (see the Agent API notes), including the same search
+at `GET /api/agent/tasks?q=…` and `GET /api/agent/tasks/{id}`. It cannot mark a task
 done, delete anything, or touch members, settings, documents or secrets. It appears under Agents in
 Board settings → People; revoking the token removes it from the board.
 

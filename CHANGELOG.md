@@ -10,6 +10,14 @@ automatically on boot — always take a backup before upgrading.
 
 ### Changed
 
+- **Field keys** — a new custom field can no longer take a key that search reads as a built-in
+  qualifier (`board`, `status`, `is`, `assignee`, `sprint`, `due`, `created`, `updated`, `priority`,
+  `parent`, `under`, `has`, `no`, `in`, `sort`). A label that would produce one gets `_field` appended
+  ("Status" → `status_field`); an explicit one is refused. Existing fields keep their keys; the catalog
+  marks such a field `searchable: false`.
+- **Task change feed** — `GET /api/state/changes` applies the token's board reach in the query, so a
+  token that reaches few boards gets full pages instead of short or empty ones.
+
 - **Boards page** — spaces are now a row of pills (All, then each space with its board count); pick
   several to see their boards together, or none for all. Boards are ordered by when they last changed,
   newest first, and notes edits and renames count (migration `0043` adds `tabs.updated_at`; existing
@@ -18,6 +26,18 @@ automatically on boot — always take a backup before upgrading.
   filter sheet and the grouped-by-space view are gone, and the strip now shows on phones too.
 
 ### Added
+
+- **Task search for agents** — `GET /api/tasks?q=…` searches every board the caller reaches with a
+  GitHub-style query: `board:"Leads Bristol" is:active assignee:me sprint:current`, `is:overdue sort:due`,
+  `under:<id>`, custom fields by key (`fit:>=7`, `website:*`), words in titles and descriptions (and
+  comments with `in:comments`). Answers are compact (`view=full` for more), 25 per page with a stable
+  cursor, repeat back how the query was read, and say what to change when a name is unknown or
+  ambiguous. `count=status` (or `assignee`, `sprint`, `board`, `priority`) answers totals instead.
+  `GET /api/tasks/{id}` returns one task with its ancestors, sub-tasks and latest comments, and
+  `GET /api/catalog` lists the boards, sprints, states, fields and members, without tasks or Notes.
+  Board tokens get the same search on their board at `/api/agent/tasks`, and `/api/agent/board` now
+  says when it cut its list at 500 tasks. The Claude Code skill searches instead of downloading
+  `/api/state`. Migration `0044` enables `pg_trgm` and adds the search indexes.
 
 - **Custom fields** — each board can define up to 20 fields of its own (Board settings → Fields): a
   link, email, phone, number or short text. They show on every task's page, links and emails as

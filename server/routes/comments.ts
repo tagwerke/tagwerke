@@ -37,7 +37,7 @@ const patchBody = z.object({
 });
 
 /** The board owning the task named in `:id` — but only while the task is live (not trashed). */
-async function taskBoard(req: FastifyRequest): Promise<string | null> {
+export async function liveTaskBoard(req: FastifyRequest): Promise<string | null> {
   const { id } = req.params as { id: string };
   const rows = await db
     .select({ homeTabId: schema.tasks.homeTabId })
@@ -140,7 +140,7 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
 
   // The thread on one task, oldest first (a conversation reads forwards, unlike the history
   // timeline). Tombstones included so replies keep their context.
-  app.get('/api/tasks/:id/comments', { preHandler: requireBoardRole('viewer', taskBoard), config: { pat: 'read' } }, async (req) => {
+  app.get('/api/tasks/:id/comments', { preHandler: requireBoardRole('viewer', liveTaskBoard), config: { pat: 'read' } }, async (req) => {
     const { id } = req.params as { id: string };
     const rows = await db
       .select({ c: schema.taskComments, email: schema.users.email })
@@ -152,7 +152,7 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // Post a comment. Viewer+ (D6).
-  app.post('/api/tasks/:id/comments', { preHandler: requireBoardRole('viewer', taskBoard), config: { pat: 'comments' } }, async (req, reply) => {
+  app.post('/api/tasks/:id/comments', { preHandler: requireBoardRole('viewer', liveTaskBoard), config: { pat: 'comments' } }, async (req, reply) => {
     const { id: taskId } = req.params as { id: string };
     const b = createBody.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: 'invalid comment' });

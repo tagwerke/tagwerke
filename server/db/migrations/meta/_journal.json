@@ -309,6 +309,13 @@
       "when": 1794075578862,
       "tag": "0043_tab_updated_at",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796225828319,
+      "tag": "0044_task_search",
+      "breakpoints": true
     }
   ]
 }

@@ -1,8 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, eq, gt } from 'drizzle-orm';
+import { and, asc, gt } from 'drizzle-orm';
 import { requireAuth } from '../auth/guard.ts';
 import { patReaches } from '../auth/pat.ts';
 import { assembleState, taskDTO } from '../lib/assembleState.ts';
+import { buildCatalog } from '../lib/catalog.ts';
+import { anyOf, reachableBoards } from '../lib/taskSearch.ts';
 import { db, schema } from '../db/client.ts';
 
 /** How far behind the cursor the change feed re-reads. `updated_at` is stamped at statement time
@@ -20,6 +22,12 @@ export async function stateRoutes(app: FastifyInstance): Promise<void> {
     return assembleState(req.user!.id, (tabId) => patReaches(req, tabId));
   });
 
+  // What exists, for an agent to learn the names search takes (AGENT_SEARCH_PLAN S3): boards, their
+  // sprints, states, fields and members. No tasks and no Notes.
+  app.get('/api/catalog', { preHandler: requireAuth, config: { pat: 'read' } }, async (req) => {
+    return buildCatalog(req.user!.id, (tabId) => patReaches(req, tabId));
+  });
+
   // Task change feed — the safety net under the realtime socket (src/realtime/catchup.ts). A socket
   // that died quietly (sleep, a backgrounded PWA, a half-open connection) delivers nothing and
   // says nothing; a cheap poll of this keeps the open app current anyway.
@@ -33,19 +41,19 @@ export async function stateRoutes(app: FastifyInstance): Promise<void> {
     if (!Number.isFinite(raw) || raw < 0) return reply.code(400).send({ error: 'since (epoch ms) is required' });
     const since = new Date(Math.max(0, raw - OVERLAP_MS));
 
+    // The boards the caller is on AND the token reaches, resolved first and put in the WHERE, so a
+    // page is full even when most recent writes are on boards this token can't see.
+    const tabIds = (await reachableBoards(req.user!.id, (tabId) => patReaches(req, tabId))).map((b) => b.id);
+    if (!tabIds.length) return { tasks: [], deleted: [], cursor: raw, more: false };
     const rows = await db
-      .select({ task: schema.tasks })
+      .select()
       .from(schema.tasks)
-      .innerJoin(
-        schema.boardMembers,
-        and(eq(schema.boardMembers.tabId, schema.tasks.homeTabId), eq(schema.boardMembers.userId, req.user!.id)),
-      )
-      .where(gt(schema.tasks.updatedAt, since))
+      .where(and(anyOf(schema.tasks.homeTabId, tabIds), gt(schema.tasks.updatedAt, since)))
       .orderBy(asc(schema.tasks.updatedAt))
       .limit(CHANGES_LIMIT + 1);
 
     const more = rows.length > CHANGES_LIMIT;
-    const page = (more ? rows.slice(0, CHANGES_LIMIT) : rows).map((r) => r.task).filter((t) => patReaches(req, t.homeTabId));
+    const page = more ? rows.slice(0, CHANGES_LIMIT) : rows;
 
     const tasks: Record<string, unknown>[] = [];
     const deleted: string[] = [];

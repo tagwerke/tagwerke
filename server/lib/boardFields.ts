@@ -7,7 +7,7 @@
 import { nanoid } from 'nanoid';
 import { asc, eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db/client.ts';
-import { FIELD_KEY, FIELD_TYPES, MAX_FIELDS, normalizeValue, slugKey, type BoardField, type FieldType, type FieldValue, type FieldValues } from '../../shared/fields.ts';
+import { FIELD_TYPES, MAX_FIELDS, fieldKeyFromLabel, isFieldKey, normalizeValue, type BoardField, type FieldType, type FieldValue, type FieldValues } from '../../shared/fields.ts';
 import type { FieldChange } from './audit.ts';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -144,8 +144,9 @@ export function planFields(
     if (!label || label.length > 40) return { ok: false, body: { error: 'invalid_label' } };
     if (labels.has(label.toLowerCase())) return { ok: false, body: { error: 'label_taken', label } };
     if (!(FIELD_TYPES as readonly string[]).includes(input.type)) return { ok: false, body: { error: 'invalid_type', valid: FIELD_TYPES } };
-    let key = input.key ?? slugKey(label);
-    if (!FIELD_KEY.test(key)) return { ok: false, body: { error: 'invalid_key', key } };
+    // A built-in search qualifier (`due`, `status`, …) is not a valid key: search couldn't reach it.
+    let key = input.key ?? fieldKeyFromLabel(label);
+    if (!isFieldKey(key)) return { ok: false, body: { error: 'invalid_key', key } };
     if (keys.has(key)) {
       // An explicit key must be free; a derived one gets a numeric suffix.
       if (input.key) return { ok: false, body: { error: 'key_taken', key } };

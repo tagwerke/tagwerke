@@ -8,6 +8,8 @@
 // Validation lives here so the client refuses a bad value before it reaches the outbox, by the same
 // rules the server applies.
 
+import { BUILTIN_QUALIFIERS } from './taskQuery.ts';
+
 export const FIELD_TYPES = ['url', 'email', 'phone', 'number', 'text'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
@@ -16,6 +18,19 @@ export const MAX_FIELDS = 20;
 
 /** A field key: a readable slug, unique on its board (D3). */
 export const FIELD_KEY = /^[a-z][a-z0-9_]{0,39}$/;
+
+/** Keys a field may not take, because search reads them as its built-in qualifiers (`due:`, `status:`). */
+export const RESERVED_FIELD_KEYS: ReadonlySet<string> = new Set(BUILTIN_QUALIFIERS);
+
+/** A key a new field may take: the slug shape, and not a built-in search qualifier. */
+export const isFieldKey = (key: string): boolean => FIELD_KEY.test(key) && !RESERVED_FIELD_KEYS.has(key);
+
+/** The key a new field's label gives: its slug, with `_field` appended when the slug is a reserved
+ *  key ("Status" → `status_field`). */
+export function fieldKeyFromLabel(label: string): string {
+  const key = slugKey(label);
+  return RESERVED_FIELD_KEYS.has(key) ? `${key}_field` : key;
+}
 
 export interface BoardField {
   key: string;

@@ -351,6 +351,14 @@ export const tasks = pgTable(
     index('tasks_tree_idx').on(t.homeTabId, t.parentTaskId, t.rank),
     // The sprint-filtered board read (current sprint / backlog / a past sprint), in rank order.
     index('tasks_sprint_idx').on(t.homeTabId, t.sprintId, t.rank),
+    // Search (AGENT_SEARCH_PLAN S1.1). Text terms are `ILIKE '%term%'` on exactly this expression
+    // (lib/taskSearch.ts SEARCH_TEXT); pg_trgm makes that an index scan and matches fragments.
+    index('tasks_search_trgm_idx')
+      .using('gin', sql`(coalesce(${t.text}, '') || ' ' || coalesce(${t.description}, '')) gin_trgm_ops`)
+      .where(sql`${t.deletedAt} IS NULL`),
+    // Search's `due:` and its default sort, newest change first, within the boards in scope.
+    index('tasks_home_due_idx').on(t.homeTabId, t.date).where(sql`${t.deletedAt} IS NULL`),
+    index('tasks_home_updated_idx').on(t.homeTabId, t.updatedAt.desc(), t.id.desc()).where(sql`${t.deletedAt} IS NULL`),
     // Target for the composite FK below. Trivially satisfied (id is already the PK) — it exists
     // only so Postgres will accept (parent_task_id, home_tab_id) as a foreign key.
     unique('tasks_id_home_uniq').on(t.id, t.homeTabId),
@@ -420,6 +428,8 @@ export const taskComments = pgTable(
   (t) => [
     index('task_comments_task_idx').on(t.taskId, t.createdAt), // the thread read
     index('task_comments_tab_idx').on(t.tabId, t.createdAt), // board-wide counts / activity
+    // Search's `in:comments` (AGENT_SEARCH_PLAN S1.1).
+    index('task_comments_body_trgm_idx').using('gin', t.body.op('gin_trgm_ops')).where(sql`${t.deletedAt} IS NULL`),
   ],
 );
 
