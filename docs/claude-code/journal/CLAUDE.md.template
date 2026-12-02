@@ -1,0 +1,54 @@
+<!-- The session journal read contract. Copy this section into the CLAUDE.md of
+     every project that uses the journal board, and replace JOURNAL_BOARD with the
+     board's id from GET /api/catalog.
+
+     See docs/claude-code/journal/README.md for the board setup this assumes.
+     Keep it short: this text is in the prompt of every session. -->
+
+## Session journal (Tagwerke)
+
+Durable context for this project lives in the Tagwerke board `JOURNAL_BOARD`, not
+in local scratch files. Use the `tagwerke` skill for request shapes — do not guess
+endpoints.
+
+### At session start, before reading files or making a plan
+
+Three calls, once, in this order:
+
+1. `GET /api/me` — who you act as, and what the token may do.
+2. The live handoffs:
+   `GET /api/tasks?q=board:JOURNAL_BOARD is:open,active sort:created-desc&view=full&limit=12`
+   (add `sprint:current` if the board uses sprints)
+3. The previous two rollups, if the board uses sprints:
+   `GET /api/tasks?q=board:JOURNAL_BOARD sprint:previous parent:none&view=full`
+
+Then say in one line what you picked up, and start work.
+
+**That is the whole budget.** Do not page past it, do not widen the sprint range,
+and do not fetch individual records unless one of the above points at an id you
+need. If the budget is genuinely too small for the task, say so and ask — do not
+quietly read more.
+
+### Rules
+
+- **Name the states you want.** Search returns every state unless the query names
+  one, and says `understood.is: ["any state"]` when it does. `is:open,active` is the
+  journal's live work. Never read Absorbed (`is:done`) or Stale (`is:closed`)
+  records unless I name one: a stale record is stale because acting on it would be
+  wrong.
+- **A record is a report, not the truth.** It reflects what was true when written.
+  Before acting on one, check that the branch, file or migration it names still
+  exists. When a record and the working tree disagree, say so rather than quietly
+  picking one.
+- **Never edit a record that is Absorbed or Stale.** The journal is append-only by
+  discipline: write a new record that refers to the old one by id.
+- **If a record looks stale, comment on it saying why** — do not change its state.
+  Marking a record stale is my call.
+
+### Before you stop
+
+Write the handoff. Use the `tagwerke-handoff` skill; it owns the template and the
+call. A session that ends without a handoff has lost its context, so treat it as
+part of the work rather than as bookkeeping — and write one even if the session was
+short, inconclusive or abandoned. An abandoned session's dead ends are worth more
+than a successful one's.

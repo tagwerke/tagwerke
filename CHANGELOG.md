@@ -27,6 +27,12 @@ automatically on boot — always take a backup before upgrading.
 
 ### Added
 
+- **Session journal convention** (`docs/claude-code/journal/`) — a documented way to use one board as an
+  agent's durable memory across machines and sessions, so work started on one machine can be continued
+  from another. Four states (Handoff, In session, Absorbed, Stale), sprint rollups to bound how much an
+  agent reads, a CLAUDE.md read contract, and an installable `tagwerke-handoff` skill that writes one
+  record per coding session. Documentation only: no API, schema or behaviour change.
+
 - **Task search for agents** — `GET /api/tasks?q=…` searches every board the caller reaches with a
   GitHub-style query: `board:"Leads Bristol" is:active assignee:me sprint:current`, `is:overdue sort:due`,
   `under:<id>`, custom fields by key (`fit:>=7`, `website:*`), words in titles and descriptions (and
