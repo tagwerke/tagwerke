@@ -30,10 +30,12 @@ automatically on boot — always take a backup before upgrading.
 - **Task search for agents** — `GET /api/tasks?q=…` searches every board the caller reaches with a
   GitHub-style query: `board:"Leads Bristol" is:active assignee:me sprint:current`, `is:overdue sort:due`,
   `under:<id>`, custom fields by key (`fit:>=7`, `website:*`), words in titles and descriptions (and
-  comments with `in:comments`). Answers are compact (`view=full` for more), 25 per page with a stable
-  cursor, repeat back how the query was read, and say what to change when a name is unknown or
-  ambiguous. `count=status` (or `assignee`, `sprint`, `board`, `priority`) answers totals instead.
-  `GET /api/tasks/{id}` returns one task with its ancestors, sub-tasks and latest comments, and
+  comments with `in:comments`). Every state is searched unless the query names one, and the answer
+  says so. Answers are compact (`view=full` for more), 25 per page with a stable cursor, with totals
+  counted up to 1,000 (`totalCapped` past that); they repeat back how the query was read, and say what
+  to change when a name or task id is unknown or ambiguous. `count=status` (or `assignee`, `sprint`,
+  `board`, `priority`) answers exact totals instead.
+  `GET /api/tasks/{id}` returns one task with its ancestors, sub-tasks and latest live comments, and
   `GET /api/catalog` lists the boards, sprints, states, fields and members, without tasks or Notes.
   Board tokens get the same search on their board at `/api/agent/tasks`, and `/api/agent/board` now
   says when it cut its list at 500 tasks. The Claude Code skill searches instead of downloading

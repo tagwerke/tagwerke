@@ -34,6 +34,9 @@ const STATEMENT_TIMEOUT = '3s';
 const SNIPPET = 120;
 /** Most names a `not_found_in_scope` error lists. */
 const MAX_VALID = 20;
+/** A search counts matches up to here; past it the answer says `totalCapped` instead of an exact
+ *  figure, which would cost a full scan and tell an agent nothing it can use. */
+export const COUNT_CAP = 1000;
 
 export const COUNT_DIMENSIONS = ['status', 'assignee', 'sprint', 'board', 'priority'] as const;
 export type CountDimension = (typeof COUNT_DIMENSIONS)[number];
@@ -112,7 +115,7 @@ const notFound = (qualifier: string, value: string, valid: string[], message?: s
   new SearchError({
     error: 'not_found_in_scope', qualifier, value,
     message: message ?? `${qualifier}:${value} matches nothing on the boards in scope`,
-    valid: valid.slice(0, MAX_VALID),
+    ...(valid.length ? { valid: valid.slice(0, MAX_VALID) } : {}),
   });
 
 // ── SQL pieces ──────────────────────────────────────────────────────────────────────────────────
@@ -196,6 +199,20 @@ function scopeBoards(caller: SearchCaller, query: TaskQuery): Board[] {
     scope = scope.filter((b) => picked.has(b.id) !== f.not);
   }
   return scope;
+}
+
+/**
+ * Every id must be a live task on a board in scope, so a typo in `parent:` or `under:` is a 400
+ * rather than an empty answer. An id on a board the caller can't see reads the same as no id at all.
+ */
+async function requireTasks(qualifier: string, ids: string[], tabIds: string[]): Promise<void> {
+  if (!ids.length) return;
+  const found = await db
+    .select({ id: T.id })
+    .from(T)
+    .where(and(anyOf(T.id, ids), anyOf(T.homeTabId, tabIds), isNull(T.deletedAt)));
+  const missing = ids.find((v) => !found.some((r) => r.id === v));
+  if (missing) throw notFound(qualifier, missing, [], 'no task with that id on the boards in scope: find it with a search first');
 }
 
 async function resolve(caller: SearchCaller, query: TaskQuery, ctx: BoardContext, today: string): Promise<Resolved> {
@@ -362,6 +379,7 @@ async function resolve(caller: SearchCaller, query: TaskQuery, ctx: BoardContext
       case 'parent': {
         const ids = f.values.filter((v) => v.toLowerCase() !== 'none');
         const none = ids.length < f.values.length;
+        await requireTasks('parent', ids, tabIds);
         const conds = [...(ids.length ? [anyOf(T.parentTaskId, ids)] : []), ...(none ? [sql`${T.parentTaskId} is null`] : [])];
         where.push(negate(or(conds), f.not));
         say('parent', f.not, f.values.map((v) => (v.toLowerCase() === 'none' ? 'none (top level)' : v)));
@@ -370,6 +388,7 @@ async function resolve(caller: SearchCaller, query: TaskQuery, ctx: BoardContext
 
       case 'under': {
         // Every live descendant of the given tasks, down to the tree's depth limit.
+        await requireTasks('under', f.values, tabIds);
         const cond = sql`${T.id} in (
           with recursive sub(id, depth) as (
             select c.id, 1 from tasks c where ${anyOf(sql`c.parent_task_id`, f.values)} and c.deleted_at is null
@@ -646,7 +665,10 @@ export interface SearchPage {
   kind: 'page';
   ctx: BoardContext;
   understood: Record<string, unknown>;
+  /** Matches, up to COUNT_CAP. */
   total: number;
+  /** More than COUNT_CAP matched; `total` is the cap. */
+  totalCapped: boolean;
   rows: SearchRow[];
   nextCursor: string | null;
   hint: string | null;
@@ -718,12 +740,14 @@ async function runSearch(caller: SearchCaller, params: SearchParams): Promise<Se
       ? 'no board is left after board:, so nothing can match: check the board: qualifiers'
       : 'this token reaches no boards: ask the user to make a token that reaches the boards you need';
     if (count) return { kind: 'counts', understood: base, total: 0, counts: [] };
-    return { kind: 'page', ctx, understood: base, total: 0, rows: [], nextCursor: null, hint };
+    return { kind: 'page', ctx, understood: base, total: 0, totalCapped: false, rows: [], nextCursor: null, hint };
   }
 
   const { where, understood } = await resolve(caller, query, ctx, today);
   const all = and(...where)!;
-  const understoodAll = { ...base, ...understood, sort: sortName };
+  // No state filter is applied unless the query names one (D6); the answer says so out loud.
+  const anyState = !query.filters.some((f) => f.q === 'is' || f.q === 'status');
+  const understoodAll = { ...base, ...understood, ...(anyState ? { is: ['any state'] } : {}), sort: sortName };
 
   if (count) return { kind: 'counts', understood: understoodAll, ...(await countBy(count as CountDimension, all, ctx)) };
 
@@ -733,21 +757,26 @@ async function runSearch(caller: SearchCaller, params: SearchParams): Promise<Se
   const pageWhere = cursor ? and(all, afterCursor(spec, cursor))! : all;
 
   return withTimeout(async (tx) => {
-    const totalOf = async (w: SQL) => Number((await tx.select({ n: sql<number>`count(*)::int` }).from(T).where(w))[0]?.n ?? 0);
-    const total = await totalOf(all);
-    // From this page on: equal to the total on the first page.
-    const fromHere = cursor ? await totalOf(pageWhere) : total;
+    // Both counts stop one past COUNT_CAP, so their cost is bounded however broad the query is.
+    const countUpTo = async (w: SQL) => {
+      const upTo = tx.select({ one: sql`1`.as('one') }).from(T).where(w).limit(COUNT_CAP + 1).as('up_to');
+      return Number((await tx.select({ n: sql<number>`count(*)::int` }).from(upTo))[0]?.n ?? 0);
+    };
+    const matched = await countUpTo(all);
+    // From this page on: the same as the total on the first page.
+    const fromHere = cursor ? await countUpTo(pageWhere) : matched;
     const got = await loadRows(tx, pageWhere, orderBy(spec), limit + 1, spec.asText);
     const more = got.length > limit;
     const rows = more ? got.slice(0, limit) : got;
     await addMatches(tx, rows, query);
     const last = rows.at(-1);
-    const remaining = fromHere - rows.length;
+    const remaining = fromHere > COUNT_CAP ? `more than ${COUNT_CAP - rows.length}` : String(fromHere - rows.length);
     return {
       kind: 'page' as const,
       ctx,
       understood: understoodAll,
-      total,
+      total: Math.min(matched, COUNT_CAP),
+      totalCapped: matched > COUNT_CAP,
       rows,
       nextCursor: more && last ? encodeCursor({ s: sortName, v: last.sortValue, id: last.t.id }) : null,
       hint: more ? `${remaining} more: pass cursor, or ${narrowHint(query, boards.length, !!caller.fixedBoard)}` : null,
@@ -839,16 +868,17 @@ export async function getTaskDetail(tabId: string, id: string): Promise<TaskDeta
   const children = await loadRows(db, and(live, eq(T.parentTaskId, id))!, [sql`${T.rank} is null`, sql`${T.rank} asc`, sql`${T.id} asc`], MAX_CHILDREN);
   const childrenTotal = row.subtasks;
 
+  // Live comments only, the same set search counts. The full thread, deleted ones included, is
+  // GET /api/tasks/:id/comments.
+  const liveComments = and(eq(schema.taskComments.taskId, id), isNull(schema.taskComments.deletedAt));
   const latest = await db
     .select({ c: schema.taskComments, email: schema.users.email })
     .from(schema.taskComments)
     .leftJoin(schema.users, eq(schema.users.id, schema.taskComments.authorId))
-    .where(eq(schema.taskComments.taskId, id))
+    .where(liveComments)
     .orderBy(sql`${schema.taskComments.createdAt} desc`, sql`${schema.taskComments.id} desc`)
     .limit(RECENT_COMMENTS);
-  const commentsTotal = Number(
-    (await db.select({ n: sql<number>`count(*)::int` }).from(schema.taskComments).where(eq(schema.taskComments.taskId, id)))[0]?.n ?? 0,
-  );
+  const commentsTotal = Number((await db.select({ n: sql<number>`count(*)::int` }).from(schema.taskComments).where(liveComments))[0]?.n ?? 0);
   return { ctx, row, path, children, childrenTotal, comments: latest.reverse(), commentsTotal };
 }
 
@@ -913,6 +943,7 @@ export function plainSearch(result: SearchPage | SearchCounts, view: 'compact' |
   return {
     understood: result.understood,
     total: result.total,
+    ...(result.totalCapped ? { totalCapped: true } : {}),
     showing: result.rows.length,
     ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
     ...(result.hint ? { hint: result.hint } : {}),

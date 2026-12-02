@@ -353,6 +353,7 @@ export async function agentRoutes(app: FastifyInstance): Promise<void> {
         notice: NOTICE,
         understood: r.understood,
         total: r.total,
+        ...(r.totalCapped ? { totalCapped: true } : {}),
         showing: r.rows.length,
         ...(r.nextCursor ? { nextCursor: r.nextCursor } : {}),
         ...(r.hint ? { hint: r.hint } : {}),
@@ -378,10 +379,10 @@ export async function agentRoutes(app: FastifyInstance): Promise<void> {
         path: d.path.map((p) => ({ id: p.id, title: { text: p.title, author: who(p.createdBy) } })),
         children: d.children.map((c) => agentTask(d.ctx, c, who, false)),
         ...(d.childrenTotal > d.children.length ? { childrenTotal: d.childrenTotal, hint: `more sub-tasks: search parent:${id}` } : {}),
-        // Deleted comments are left out, as in /api/agent/board.
-        comments: d.comments
-          .filter(({ c }) => !c.deletedAt)
-          .map(({ c }) => ({ id: c.id, parentCommentId: c.parentCommentId, createdAt: c.createdAt.toISOString(), content: { text: c.body, author: who(c.authorId) } })),
+        // Live comments only, as in /api/agent/board.
+        comments: d.comments.map(({ c }) => ({
+          id: c.id, parentCommentId: c.parentCommentId, createdAt: c.createdAt.toISOString(), content: { text: c.body, author: who(c.authorId) },
+        })),
         commentsTotal: d.commentsTotal,
         ...(d.commentsTotal > d.comments.length ? { commentsHint: 'only the latest comments are here; GET /api/agent/board has them all' } : {}),
       };

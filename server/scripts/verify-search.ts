@@ -41,7 +41,7 @@ const [me, anna, dupA, dupB, stranger, agentUser, bigAgent] = Array.from({ lengt
 const dupName = `dup-${id()}`.toLowerCase();
 const meName = `kirill-${me}`.toLowerCase();
 const annaName = `anna-${anna}`.toLowerCase();
-// Boards. A and B are mine; X is the pagination board; N is noise (600 tasks); T1/T2 share a name;
+// Boards. A and B are mine; X is the pagination board; N is noise (1,100 tasks); T1/T2 share a name;
 // Z is someone else's.
 const [A, B, X, N, T1, T2, Z] = Array.from({ length: 7 }, id);
 const boardIds = [A, B, X, N, T1, T2, Z];
@@ -117,6 +117,8 @@ async function seed(): Promise<void> {
     { id: id(), taskId: t4, tabId: A, authorId: anna, body: 'Please send the invoice to their accountant' },
     { id: id(), taskId: t4, tabId: A, authorId: anna, body: 'secretword', deletedAt: new Date() },
     ...Array.from({ length: 22 }, (_, i) => ({ id: id(), taskId: r2, tabId: A, authorId: me, body: `note ${i}`, createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)) })),
+    // Deleted, and newer than every live one: they must not take up the 20-comment window.
+    ...[30, 31].map((m) => ({ id: id(), taskId: r2, tabId: A, authorId: me, body: `gone ${m}`, createdAt: new Date(Date.UTC(2026, 0, 1, 0, m)), deletedAt: new Date() })),
   ]);
   // The pagination board: 60 tasks, a third with no due date and a third with no priority.
   await db.insert(schema.tasks).values(
@@ -287,7 +289,12 @@ try {
   check('compact row leaves out empty keys and the description', !('description' in row) && !('parent' in row) && !('subtasks' in row), row);
   check('understood repeats the query back', r.body.understood.q === 'board:"Leads Bristol" status:contacted'
     && same(r.body.understood.boards, ['Leads Bristol']) && r.body.understood.status[0] === 'Contacted' && r.body.understood.sort === 'updated-desc', r.body.understood);
-  check('everything on one page: no cursor, no hint', r.body.total === 1 && r.body.showing === 1 && !r.body.nextCursor && !r.body.hint);
+  check('everything on one page: no cursor, no hint', r.body.total === 1 && r.body.showing === 1 && !r.body.nextCursor && !r.body.hint && r.body.totalCapped === undefined);
+  check('a query naming status: says nothing about any state', r.body.understood.is === undefined, r.body.understood);
+  r = await search(tokAll, 'acme');
+  check('a query naming no is:/status: says it covers any state', JSON.stringify(r.body.understood.is) === '["any state"]', r.body.understood);
+  r = await search(tokAll, 'board:"Leads Bristol" is:active');
+  check('...and is: reads back as written', JSON.stringify(r.body.understood.is) === '["active"]', r.body.understood);
   r = await search(tokAll, 'assignee:me');
   check('assignee:me reads back with the name', r.body.understood.assignee[0] === `me (${meName})`, r.body.understood);
   r = await search(tokAll, 'board:"Leads Bristol" status:contacted', '&view=full');
@@ -331,6 +338,18 @@ try {
   check('bad_query carries message and at', r.body.error === 'bad_query' && r.body.at === 'is:sleepy' && r.body.message, r.body);
   r = await search(tokAll, 'sort:rank');
   check('sort:rank across boards -> bad_query', r.body.error === 'bad_query' && /exactly one board/.test(r.body.message), r.body);
+  for (const [q, token, why] of [
+    ['parent:t_no_such_task', tokAll, 'an unknown parent'],
+    [`parent:none,t_no_such_task`, tokAll, 'an unknown parent next to none'],
+    ['under:t_no_such_task', tokAll, 'an unknown under'],
+    [`under:${tTrash}`, tokAll, 'a trashed task'],
+    [`parent:${z1}`, tokAll, 'a task on a board I am not on'],
+    [`under:${b1}`, tokA, 'a task on a board the token does not reach'],
+  ] as const) {
+    r = await search(token, q);
+    check(`not_found_in_scope: ${why}`, r.status === 400 && r.body.error === 'not_found_in_scope' && ['parent', 'under'].includes(r.body.qualifier)
+      && /find it with a search/.test(r.body.message) && !('valid' in r.body), r.body);
+  }
   r = await search(tokAll, 'pagetest', '&cursor=garbage');
   check('bad_cursor: does not decode', r.body.error === 'bad_cursor' && /start over/.test(r.body.message), r.body);
   r = await search(tokAll, 'pagetest', '&limit=5');
@@ -409,6 +428,9 @@ try {
   check('...its children', ob.children.length === 1 && ob.children[0].id === r3 && ob.children[0].subtasks === 1, ob.children);
   check('...the last 20 comments, oldest first, of 22', ob.comments.length === 20 && ob.commentsTotal === 22 && ob.comments[0].body === 'note 2' && ob.comments[19].body === 'note 21', ob.comments.map((c: any) => c.body));
   check('...comments in the thread shape', typeof ob.comments[0].authorName === 'string' && ob.comments[0].taskId === r2);
+  check('...deleted comments neither shown nor counted', ob.comments.every((c: any) => !c.deleted && !c.body.startsWith('gone')), ob.comments.at(-1));
+  const r2Row = (await search(tokAll, `parent:${r1}`)).body.tasks[0];
+  check('...commentsTotal agrees with the search row', r2Row?.comments === ob.commentsTotal, { search: r2Row?.comments, detail: ob.commentsTotal });
   check('a trashed task -> 404', (await get(`/api/tasks/${tTrash}`, tokAll)).statusCode === 404);
   check('an unknown id -> 404', (await get('/api/tasks/t_nothing_here', tokAll)).statusCode === 404);
   check('a board I am not on -> 404', (await get(`/api/tasks/${z1}`, tokAll)).statusCode === 404);
@@ -459,23 +481,30 @@ try {
   const small = (await get('/api/agent/board', agentTok)).json() as any;
   check('agent board under the cap: no truncation flag', small.truncated === undefined && small.tasks.length === 9);
 
-  console.log('600 tasks of noise');
+  console.log('1,100 tasks of noise');
   const sinceBefore = Date.now() - 10_000;
   await db.insert(schema.tasks).values(
-    Array.from({ length: 600 }, (_, i) => ({ id: `t_noise${i}_${id()}`, homeTabId: N, text: `noise ${i}`, status: 'todo', createdBy: me, rank: `d${i}` })),
+    Array.from({ length: 1100 }, (_, i) => ({ id: `t_noise${i}_${id()}`, homeTabId: N, text: `noise ${i}`, status: 'todo', createdBy: me, rank: `d${i}` })),
   );
   await db.update(schema.tasks).set({ text: 'Call Acme Dental', updatedAt: new Date() }).where(eq(schema.tasks.id, t1));
   r = await search(tokA, '');
   check('D12: a one-board token’s page stays full under writes elsewhere', r.body.total === 9 && r.body.showing === 9, { total: r.body.total, showing: r.body.showing });
   r = await search(tokAll, '', '&limit=25');
-  check('...and an all-boards token pages through them', r.body.total > 600 && r.body.showing === 25 && r.body.nextCursor);
+  check('...and an all-boards token pages through them', r.body.showing === 25 && r.body.nextCursor);
+  check('past 1,000 matches the total is capped and says so', r.body.total === 1000 && r.body.totalCapped === true && r.body.hint?.startsWith('more than 975 more'), { total: r.body.total, capped: r.body.totalCapped, hint: r.body.hint });
+  const page2 = (await search(tokAll, '', `&limit=25&cursor=${encodeURIComponent(r.body.nextCursor)}`)).body;
+  check('...on later pages too', page2.total === 1000 && page2.totalCapped === true && page2.hint?.startsWith('more than 975 more') && page2.showing === 25, { total: page2.total, hint: page2.hint });
+  r = await search(tokAll, 'board:Noise', '&count=board');
+  check('count= stays exact past the cap', r.body.total === 1100 && r.body.counts[0]?.n === 1100, r.body);
+  r = await search(tokAll, 'board:Paging');
+  check('under the cap the total is exact', r.body.total === 60 && r.body.totalCapped === undefined);
   const feed = (await get(`/api/state/changes?since=${sinceBefore}`, tokA)).json() as any;
   check('change feed: a one-board token gets its board’s change, not an empty page', feed.tasks.some((t: any) => t.id === t1) && feed.tasks.every((t: any) => t.homeTabId === A) && feed.more === false, { n: feed.tasks?.length, more: feed.more });
   const feedAll = (await get(`/api/state/changes?since=${sinceBefore}`, tokAll)).json() as any;
   check('change feed: an all-boards token still pages (more: true)', feedAll.tasks.length + feedAll.deleted.length === 500 && feedAll.more === true, { n: feedAll.tasks.length, more: feedAll.more });
   const bigTok = await mintAgent(bigAgent, N);
   const big = (await get('/api/agent/board', bigTok)).json() as any;
-  check('agent board over the cap says so', big.truncated === true && big.totalTasks === 600 && big.tasks.length === 500 && /api\/agent\/tasks/.test(big.hint), { truncated: big.truncated, totalTasks: big.totalTasks });
+  check('agent board over the cap says so', big.truncated === true && big.totalTasks === 1100 && big.tasks.length === 500 && /api\/agent\/tasks/.test(big.hint), { truncated: big.truncated, totalTasks: big.totalTasks });
 } finally {
   await cleanup().catch((e) => console.error('cleanup failed', e));
   await app.close();

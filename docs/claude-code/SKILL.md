@@ -99,21 +99,31 @@ description, fragments too (`dent` finds "Dental"). Qualifiers narrow:
 | a field key | text: part of the value · number: `7`, `>7`, `5..9` · `*`: any value | A board's custom field (`fit:>=7`, `website:*`). `-website:*` = empty. |
 
 Qualifiers AND together; a comma ORs inside one (`status:todo,blocked`); a leading `-` negates
-(`-assignee:me`, `-cancelled`); `"quoted text"` is one word or one value. Status is never filtered for
-you: add `-is:done -is:closed` (or `is:open,active,waiting`) when you want only live work.
+(`-assignee:me`, `-cancelled`); `"quoted text"` is one word or one value.
+
+**Search never filters by state for you.** A query without `is:` or `status:` returns tasks in every
+state, finished and dropped ones included, and `understood.is` says `any state`. So:
+
+- **For live work, name the states you want:** `is:open,active,waiting` (or a subset). Ask for what
+  you want rather than excluding what you don't: `-is:closed` still lets `done` through, and a board
+  may have states you didn't think of.
+- **To check whether something already exists before creating it, leave state out**, so a finished or
+  "do not contact" task still counts as a match.
 
 ```text
 board:"Leads Bristol" is:active assignee:me sprint:current
-is:overdue -is:closed sort:due
+is:overdue sort:due
 under:t_ab12cd34 is:open
 website:* fit:>=7 city:bristol
 invoice in:comments updated:>2026-11-25
-board:Ops no:assignee -is:done -is:closed
+board:Ops no:assignee is:open,active,waiting
 ```
 
 The answer says how it read the query (`understood`: check it), then `total`, `showing` and `tasks`.
 When there are more, `nextCursor` and a `hint` come along: pass `--data-urlencode "cursor=…"` with the
-**same** `q` for the next page, or narrow the query. Pages are 25 tasks (`limit=` up to 100). Each task
+**same** `q` for the next page, or narrow the query. Pages are 25 tasks (`limit=` up to 100). Totals
+stop at 1,000: past that the answer says `total: 1000, totalCapped: true` (`count=` totals are always
+exact). Each task
 is compact: `id`, `title`, `board`, `status` (label), `category`, `assignee`, `due`, `priority`,
 `sprint`, `parent`, counts of `subtasks` and `comments`, `updated`, the ids you need to write back
 (`assigneeId`, `sprintId`, `homeTabId`), and `match`, a short stretch of description or comment where
@@ -124,8 +134,9 @@ many…".
 
 A search mistake is a 400 that says what to change: `bad_query` (`message`, the token `at` fault),
 `unknown_qualifier` (lists the `qualifiers` and the `fields` in scope), `ambiguous` (a name matched
-several boards or people: `matches` has their ids), `not_found_in_scope` (lists what's `valid`),
-`bad_cursor` (start over without the cursor).
+several boards or people: `matches` has their ids), `not_found_in_scope` (lists what's `valid`; for
+a `parent:` or `under:` id, the task isn't on your boards: find it with a search), `bad_cursor` (start
+over without the cursor).
 
 **Search, don't download.** `/api/state` returns every task on every board plus every board's Notes;
 use it only when you truly need all of it.
