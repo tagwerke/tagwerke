@@ -26,6 +26,7 @@ const { createSession, SESSION_COOKIE } = await import('../auth/session.ts');
 const { registerAuditHook } = await import('../lib/audit.ts');
 const vault = await import('../lib/vault.ts');
 const { ipInCidrs, parseCidr, withinPin } = await import('../lib/ipnet.ts');
+const { trustProxySetting } = await import('../lib/trustProxy.ts');
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: unknown): void {
@@ -48,7 +49,9 @@ const [board, otherBoard, admin, editor, outsider] = Array.from({ length: 5 }, (
 const SECRET = `hunter2-${nanoid()}`;
 const NOTES = `recovery phrase ${nanoid()}`;
 
-const app = Fastify({ trustProxy: true });
+// The production default (lib/trustProxy.ts), not `true`: inject() connects from 127.0.0.1, a
+// trusted hop, so the X-Forwarded-For each call sets below stands in for the client behind a proxy.
+const app = Fastify({ trustProxy: trustProxySetting(undefined).value });
 await app.register(cookie, { secret: process.env.SESSION_SECRET! });
 registerAuditHook(app);
 await app.register(rateLimit, { global: false });
@@ -193,6 +196,14 @@ try {
   const outside = await call('POST', `/api/secrets/${entry.id}/reveal`, cAdmin, undefined, '198.51.100.1');
   check('outside policy → 403 ip_not_allowed, even for an admin with step-up', outside.statusCode === 403 && outside.json().code === 'ip_not_allowed', outside.body);
   check('…and it says nothing secret', !outside.body.includes('rotated-value'));
+  // A client on the internet, connecting straight to the app, writes an allowed address into
+  // X-Forwarded-For itself. Not a trusted hop, so its header is ignored (lib/trustProxy.ts).
+  const spoofed = await app.inject({
+    method: 'POST', url: `/api/secrets/${entry.id}/reveal`, remoteAddress: '198.51.100.1',
+    headers: { cookie: cAdmin, 'x-forwarded-for': '203.0.113.99' },
+  });
+  check('a direct client cannot claim an allowed address via X-Forwarded-For', spoofed.statusCode === 403 && spoofed.json().ip === '198.51.100.1', spoofed.body);
+  check('…while the same request from behind a private-network proxy is believed', (await call('GET', `/api/boards/${board}/secrets`, cAdmin, undefined, '203.0.113.99')).statusCode === 200);
   await call('PUT', `/api/boards/${board}/secret-policy`, cAdmin, { allowedCidrs: [] });
   check('cleared policy → open again', (await call('GET', `/api/boards/${board}/secrets`, cAdmin, undefined, '198.51.100.1')).statusCode === 200);
 

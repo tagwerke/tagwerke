@@ -9,5 +9,9 @@
 
 services:
   app:
+    environment:
+      # The port is published straight to clients, so no hop in front of the app may vouch for
+      # a client's address: req.ip is the socket address (server/lib/trustProxy.ts).
+      TRUST_PROXY: ${TRUST_PROXY:-false}
     ports:
       - "${APP_PORT:-5174}:5174"

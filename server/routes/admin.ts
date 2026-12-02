@@ -93,7 +93,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   // (lost all devices). Sudo-gated (the plugin hooks) + audited.
   app.post('/api/admin/users/:id/reset-2fa', async (req, reply) => {
     const { id } = req.params as { id: string };
-    await db.update(schema.users).set({ totpSecret: null, totpEnabled: false, backupCodes: null }).where(eq(schema.users.id, id));
+    await db.update(schema.users).set({ totpSecret: null, totpEnabled: false, backupCodes: null, totpLastStep: null }).where(eq(schema.users.id, id));
     req.auditHandled = true;
     recordAudit({ actorId: req.user!.id, action: 'totp_reset', targetType: 'user', targetId: id, status: 200 });
     return reply.send({ ok: true });

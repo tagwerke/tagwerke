@@ -17,13 +17,22 @@ export function otpauthURL(email: string, secretB32: string): string {
   return totp.toString();
 }
 
-/** True if `token` is valid for the secret (±1 step of clock skew). */
+/** True if `token` is valid for the secret (±1 step of clock skew). Does NOT stop a replay — signing
+ *  in and step-up use redeemTotp (auth/secondFactor.ts), which does. */
 export function verifyTotp(secretB32: string, token: string): boolean {
+  return totpStep(secretB32, token) !== null;
+}
+
+/** The time step (counter) `token` is valid for, within ±1 step of now; null when it is not valid. */
+export function totpStep(secretB32: string, token: string): number | null {
   try {
     const totp = new OTPAuth.TOTP({ issuer: ISSUER, secret: OTPAuth.Secret.fromBase32(secretB32) });
-    return totp.validate({ token, window: 1 }) !== null;
+    // One clock read for both, or a call straddling a step boundary would be off by one.
+    const timestamp = Date.now();
+    const delta = totp.validate({ token, window: 1, timestamp });
+    return delta === null ? null : totp.counter({ timestamp }) + delta;
   } catch {
-    return false;
+    return null;
   }
 }
 
