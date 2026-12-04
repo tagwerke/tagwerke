@@ -24,6 +24,7 @@ import { Toast } from './components/common/Toast';
 import { TaskPage } from './components/TaskPage';
 import { Loading } from './components/common/EmptyState';
 import { usePhone } from './util/usePhone';
+import { readBoardView } from './util/boardPrefs';
 import {
   usePath,
   boardPath,
@@ -114,7 +115,7 @@ function Workspace() {
       // A different (or no) board: full reset, same as setActiveTab, but landing on whatever
       // sub-route the URL actually names instead of always defaulting to the table.
       useStore.setState({
-        activeTabId: id, boardView: 'table', openTaskId: taskId, plannerOpen: false,
+        activeTabId: id, boardView: id ? readBoardView(id) : 'table', openTaskId: taskId, plannerOpen: false,
         boardSettings: wantSettings,
       });
       return;

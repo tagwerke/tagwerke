@@ -53,6 +53,8 @@ export interface TaskAction {
   label: string;
   /** Single-key shortcut on a focused row (§I.2). */
   key?: string;
+  /** Rendered dim after the label — which column a filter action is about. */
+  hint?: string;
   /** Set when this action is a field, so a cell click can open straight into it. */
   field?: FocusField;
   danger?: boolean;

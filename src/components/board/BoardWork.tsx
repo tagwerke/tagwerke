@@ -4,10 +4,11 @@
 // what is selected — lives here. The active column header is both the sort and the grouping
 // (BOARD_FILTERS_PLAN D5).
 //
-// The toolbar is built around the search box. It searches titles and descriptions; the button at
-// its right edge opens every other filter (sprint, assignee, priority) in one menu, and only the
-// status pills stay in the bar. The button shows how many of the menu's filters are on, so a filter
-// you cannot see still says it is there.
+// The toolbar is WorkFilterBar. A right-click on a value in the table offers to show only that
+// value or hide it, above the row's usual actions.
+//
+// How the view was left — sort, filters, folded sub-tasks, the view itself — is remembered per
+// board, so going to a task, another board or the calendar and back finds it as it was.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { childrenOf, descendantsOf, siblingsOf, taskDepth, useBoardOutline, useStore } from '../../store';
@@ -18,21 +19,21 @@ import { groupingOfSort, groupTasks, sortTasks, type Sort, type SortKey } from '
 import { TASK_ACTIONS, type FocusField } from '../../tasks/actions';
 import { boardTaskPath, navigate } from '../../util/router';
 import { ViewSwitcher } from './ViewSwitcher';
-import { newestFirst } from '../../util/sprints';
 import { DocumentStrip } from '../documents/DocumentStrip';
 import { SecretsView } from '../secrets/SecretsView';
-import { MultiSelect } from '../common/MultiSelect';
-import { FilterSearch } from '../common/FilterSearch';
-import { PRIORITY_LABELS } from '../../util/filter';
 import {
-  applyFilters, BACKLOG, hasActiveFilters, matchesFilters, NO_FILTERS, presetFromFilters, pruneFilters, UNASSIGNED, type WorkFilters,
+  applyFilters, clearDim, hasActiveFilters, hideValue, NO_FILTERS, presetFromFilters, pruneFilters, showOnly, type FilterAt, type WorkFilters,
 } from './workFilters';
-import type { BoardSettingsSection, BoardView, ID, Member, Sprint } from '../../types';
-import { stateStyle, useBoardStates } from '../../tasks/states';
+import type { BoardView, ID, Member, Sprint } from '../../types';
+import { useBoardStates } from '../../tasks/states';
 import { useBoardFields } from '../../tasks/fields';
 import { buildColumns, type ColumnDef } from './workColumns';
-import { isDone, visible as visibleStates } from '../../../shared/status';
+import { isDone } from '../../../shared/status';
 import { EmptyState } from '../common/EmptyState';
+import { WorkFilterBar } from './WorkFilterBar';
+import { useFilterLabels } from './filterLabels';
+import { readCollapsed, writeCollapsed } from '../../util/boardPrefs';
+import type { TaskAction } from '../../tasks/actions';
 
 /** Shared empties. `?? []` would mint a new array each render and churn every memo below. */
 const NO_MEMBERS: Member[] = [];
@@ -40,7 +41,6 @@ const NO_SPRINTS: Sprint[] = [];
 const NO_COLUMNS: string[] = [];
 
 const SORT_KEY = (tabId: ID) => `tw:work-sort:${tabId}`;
-const PRIORITIES = [1, 2, 3] as const;
 const SORT_KEYS: readonly SortKey[] = ['rank', 'title', 'status', 'assignee', 'due', 'priority', 'sprint'];
 const RANK_SORT: Sort = { key: 'rank', dir: 'asc' };
 const NO_PINNED: ReadonlySet<ID> = new Set();
@@ -82,13 +82,7 @@ export function BoardWork({ tabId, filters: rawFilters, onFilters, view, onViewC
   const role = useStore((s) => s.tabs[tabId]?.role);
   const editable = role === 'editor' || role === 'admin';
   const openBoardSettings = useStore((s) => s.openBoardSettings);
-  // Each filter's list ends in a link to where that list is kept, in board settings — the way to
-  // find "where do I change the states" is the place you noticed you wanted to.
   const isAdmin = role === 'admin';
-  const settingsLink = (label: string, section: BoardSettingsSection) => ({
-    label,
-    onSelect: () => openBoardSettings(tabId, section),
-  });
 
   const fields = useBoardFields(tabId);
   const columnIds = useStore((s) => s.tabs[tabId]?.tableColumns) ?? NO_COLUMNS;
@@ -100,10 +94,13 @@ export function BoardWork({ tabId, filters: rawFilters, onFilters, view, onViewC
   // §I.3: a column sort makes "between these two rows" a lie, so the handle is not offered.
   const canReorder = sort.key === 'rank';
   const [selection, setSelection] = useState<Set<ID>>(new Set());
-  const [collapsed, setCollapsed] = useState<Set<ID>>(new Set());
+  // Folded sub-task lists, remembered per board. BoardWork is keyed by board, so reading once on
+  // mount is reading the right board's.
+  const [collapsed, setCollapsed] = useState<Set<ID>>(() => readCollapsed(tabId));
+  useEffect(() => { writeCollapsed(tabId, collapsed); }, [tabId, collapsed]);
   const menuSeq = useRef(0);
   const [menu, setMenu] = useState<{
-    ids: ID[]; x: number; y: number; field?: FocusField; onStep?: (dir: -1 | 1) => void; seq: number;
+    ids: ID[]; x: number; y: number; field?: FocusField; onStep?: (dir: -1 | 1) => void; filterAt?: FilterAt; seq: number;
   } | null>(null);
 
   useEffect(() => {
@@ -125,9 +122,10 @@ export function BoardWork({ tabId, filters: rawFilters, onFilters, view, onViewC
   // empty board with nothing to untick, so ids that name nothing are ignored at use. Not written
   // back: until the board's sprints and members have loaded they look absent too.
   const filters = useMemo(
-    () => pruneFilters(rawFilters, new Set(sprints.map((s) => s.id)), new Set(members.map((m) => m.id))),
-    [rawFilters, sprints, members],
+    () => pruneFilters(rawFilters, new Set(sprints.map((s) => s.id)), new Set(members.map((m) => m.id)), new Set(fields.map((f) => f.key))),
+    [rawFilters, sprints, members, fields],
   );
+  const labels = useFilterLabels(states, members, sprints, fields);
   const filtersActive = hasActiveFilters(filters);
 
   // Tasks added under a filter stay visible until the filters next change, even if they would not
@@ -206,13 +204,32 @@ export function BoardWork({ tabId, filters: rawFilters, onFilters, view, onViewC
     });
   }, [groups]);
 
-  const openMenu = useCallback((ids: ID[], x: number, y: number, field?: FocusField, onStep?: (dir: -1 | 1) => void) => {
+  const openMenu = useCallback((ids: ID[], x: number, y: number, field?: FocusField, onStep?: (dir: -1 | 1) => void, filterAt?: FilterAt) => {
     // `seq` keys the menu: stepping from one cell's menu to the next closes and opens in the same
     // tick, and without a new key React would keep the first menu's state for the second field.
     // A counter of its own, not `prev.seq + 1` — the close has already nulled `prev` by then.
     menuSeq.current += 1;
-    setMenu({ ids, x, y, field, onStep, seq: menuSeq.current });
+    setMenu({ ids, x, y, field, onStep, filterAt, seq: menuSeq.current });
   }, []);
+
+  /** A right-click on a value: show only it, hide it, or drop its column's filter. Viewers get
+   *  these too — filtering is how you read a board, not a change to it. */
+  const filterActions = useMemo((): TaskAction[] => {
+    const at = menu?.filterAt;
+    if (!at) return [];
+    const { dim, value } = at;
+    const name = labels.value(dim, value);
+    const hint = labels.dim(dim);
+    const always = () => true;
+    const list: TaskAction[] = [
+      { id: 'filter-only', label: `Show only ${name}`, hint, enabled: always, run: () => onFilters((f) => showOnly(f, dim, value)) },
+      { id: 'filter-hide', label: `Hide ${name}`, hint, enabled: always, run: () => onFilters((f) => hideValue(f, dim, value)) },
+    ];
+    if (rawFilters.rules[dim]?.values.length) {
+      list.push({ id: 'filter-clear', label: `Clear the ${hint.toLowerCase()} filter`, enabled: always, run: () => onFilters((f) => clearDim(f, dim)) });
+    }
+    return list;
+  }, [menu?.filterAt, labels, onFilters, rawFilters]);
 
   /** The keyboard runs the SAME actions the menu does, so the two can never disagree (§N3). */
   const runAction = useCallback((id: string, taskId: ID) => {
@@ -263,39 +280,7 @@ export function BoardWork({ tabId, filters: rawFilters, onFilters, view, onViewC
     placeBeside(id, target.id, dir < 0 ? 'before' : 'after');
   }, [canReorder, groups, placeBeside]);
 
-  const setQuery = useCallback(
-    (query: string) => onFilters((f) => (f.query === query ? f : { ...f, query })),
-    [onFilters],
-  );
   const clearFilters = useCallback(() => onFilters(() => NO_FILTERS), [onFilters]);
-
-  // How many of the search box's menu filters are on shows on its button, open or not.
-  const menuCount = [filters.sprints, filters.assignees, filters.priorities].filter((l) => l.length > 0).length;
-  const clearMenuFilters = () => onFilters((f) => ({ ...f, sprints: [], assignees: [], priorities: [] }));
-
-  const sprintOptions = useMemo(() => [
-    { value: BACKLOG, label: 'Backlog' },
-    ...newestFirst(sprints).map((s) => ({ value: s.id, label: s.isCurrent ? `${s.label} · now` : s.label })),
-  ], [sprints]);
-  // Each pill counts what the OTHER filters leave, so it says what pressing it would show.
-  const statusCounts = useMemo(() => {
-    const others = { ...filters, statuses: [] };
-    const counts = new Map<string, number>();
-    for (const t of outline) if (matchesFilters(t, others)) counts.set(t.status, (counts.get(t.status) ?? 0) + 1);
-    return counts;
-  }, [outline, filters]);
-  const toggleStatus = (key: string) => onFilters((f) => ({
-    ...f,
-    statuses: f.statuses.includes(key) ? f.statuses.filter((x) => x !== key) : [...f.statuses, key],
-  }));
-  const togglePriority = (p: string) => onFilters((f) => ({
-    ...f,
-    priorities: f.priorities.includes(p) ? f.priorities.filter((x) => x !== p) : [...f.priorities, p],
-  }));
-  const assigneeOptions = useMemo(() => [
-    ...members.map((m) => ({ value: m.id, label: m.name })),
-    { value: UNASSIGNED, label: 'Unassigned' },
-  ], [members]);
 
   // Files is a view of the board, not a layout of its tasks — so it takes the whole surface and
   // keeps only the switcher, the way the Notes view does. It is answered HERE rather than beside
@@ -333,92 +318,18 @@ export function BoardWork({ tabId, filters: rawFilters, onFilters, view, onViewC
 
   return (
     <div className="board-work">
-      {/* Search first, with every filter but status behind the button at its right edge; then the
-          status pills; then Clear and the view switcher at the end. */}
-      <div className="work-toolbar">
-        <FilterSearch
-          query={filters.query}
-          onQuery={setQuery}
-          label="Search titles and descriptions"
-          menuTitle="Sprint, assignee and priority filters"
-          menuCount={menuCount}
-          onClearMenu={clearMenuFilters}
-        >
-          {/* The sprint filter is always offered once a board has sprints: a filter you cannot
-              reach is a bug, and a board whose work is all in the backlog reads as an empty board. */}
-          {sprints.length > 0 && (
-            <div className="work-filter-row">
-              <span>Sprint</span>
-              <MultiSelect
-                label="Filter by sprint"
-                noun="sprints"
-                options={sprintOptions}
-                selected={filters.sprints}
-                onChange={(sprintsSel) => onFilters((f) => ({ ...f, sprints: sprintsSel }))}
-                footer={settingsLink('Manage sprints…', 'sprints')}
-              />
-            </div>
-          )}
-          {members.length > 0 && (
-            <div className="work-filter-row">
-              <span>Assignee</span>
-              <MultiSelect
-                label="Filter by assignee"
-                noun="people"
-                options={assigneeOptions}
-                selected={filters.assignees}
-                onChange={(assignees) => onFilters((f) => ({ ...f, assignees }))}
-                footer={settingsLink(isAdmin ? 'Invite someone…' : 'See who’s on this board…', 'people')}
-              />
-            </div>
-          )}
-          <div className="work-filter-row">
-            <span>Priority</span>
-            <div className="work-filter-pills">
-              {PRIORITIES.map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  className={`pill pill-priority p${p}`}
-                  aria-pressed={filters.priorities.includes(String(p))}
-                  onClick={() => togglePriority(String(p))}
-                  title={`${PRIORITY_LABELS[p]} priority`}
-                >
-                  {PRIORITY_LABELS[p]}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="work-filter-foot">
-            <button type="button" className="btn tiny ghost" onClick={() => openBoardSettings(tabId, 'table')}>
-              Table columns…
-            </button>
-          </div>
-        </FilterSearch>
-
-        <div className="work-status-pills" role="group" aria-label="Filter by status">
-          {visibleStates(states).map((st) => (
-            <button
-              key={st.key}
-              type="button"
-              className="pill md work-status-pill"
-              style={stateStyle(st)}
-              aria-pressed={filters.statuses.includes(st.key)}
-              title={st.description ?? `Show only ${st.label}`}
-              onClick={() => toggleStatus(st.key)}
-            >
-              <span className="list-dot" aria-hidden />
-              {st.label}
-              <span className="work-status-count">{statusCounts.get(st.key) ?? 0}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="scope-right">
-          {filtersActive && <button type="button" className="scope-clear" onClick={clearFilters}>Clear</button>}
-          <ViewSwitcher view={view} onChange={onViewChange} />
-        </div>
-      </div>
+      <WorkFilterBar
+        filters={filters}
+        onFilters={onFilters}
+        outline={outline}
+        states={states}
+        members={members}
+        sprints={sprints}
+        labels={labels}
+        isAdmin={isAdmin}
+        onSettings={(section) => openBoardSettings(tabId, section)}
+        end={<ViewSwitcher view={view} onChange={onViewChange} />}
+      />
 
       {noMatch && (
         <div className="work-empty muted">
@@ -503,6 +414,7 @@ export function BoardWork({ tabId, filters: rawFilters, onFilters, view, onViewC
           y={menu.y}
           onClose={() => setMenu(null)}
           onStep={menu.onStep}
+          extra={filterActions}
         />
       )}
     </div>

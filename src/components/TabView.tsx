@@ -4,7 +4,7 @@ import { api } from '../api/client';
 import { TabEditor } from '../editor/Editor';
 import { hexToRgba } from '../util/color';
 import { BoardWork } from './board/BoardWork';
-import { BACKLOG, useWorkFilters } from './board/workFilters';
+import { BACKLOG, clearDim, showOnly, useWorkFilters } from './board/workFilters';
 import { ViewSwitcher } from './board/ViewSwitcher';
 import { BoardSettings } from './settings/BoardSettings';
 import { asBoardView, type BoardView } from '../types';
@@ -17,9 +17,8 @@ export function TabView({ tabId }: { tabId: string }) {
   const settingsOpen = useStore((s) => s.boardSettings !== null);
   const setBoardSettings = useStore((s) => s.setBoardSettings);
   const setBoardView = useStore((s) => s.setBoardView);
-  // The board's work filters (sprints, assignees, search). Owned here, not in BoardWork, because
-  // settings › Sprints drills into them. Sprint and assignee choices are remembered per board; the
-  // search text is not (BOARD_FILTERS_PLAN D8).
+  // The board's work filters. Owned here, not in BoardWork, because settings › Sprints drills into
+  // them. The rules are remembered per board; the search text for the browser tab (workFilters).
   const [filters, updateFilters] = useWorkFilters(tabId);
 
   // Opening a board marks the viewer present in its board_activity row — what People's "seen 2h ago"
@@ -89,7 +88,7 @@ export function TabView({ tabId }: { tabId: string }) {
           key={tab.id}
           tabId={tab.id}
           onOpenSprint={(id) => {
-            updateFilters((f) => ({ ...f, sprints: [id ?? BACKLOG], assignees: [] }));
+            updateFilters((f) => showOnly(clearDim(f, 'assignee'), 'sprint', id ?? BACKLOG));
             setBoardView('table');
             setBoardSettings(null);
           }}

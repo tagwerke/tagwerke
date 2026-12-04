@@ -9,6 +9,7 @@
 // Shown inline on the title line: `Draft Q3 landing page › Write copy`.
 
 import { useStore } from '../../store';
+import { boardTaskPath, navigate } from '../../util/router';
 import type { ID } from '../../types';
 
 export function TaskParentPath({ taskId }: { taskId: ID }) {
@@ -16,15 +17,15 @@ export function TaskParentPath({ taskId }: { taskId: ID }) {
     const parentId = s.tasks[taskId]?.parentTaskId;
     return parentId ? s.tasks[parentId] : undefined;
   });
-  const setActiveTab = useStore((s) => s.setActiveTab);
   if (!parent) return null;
 
   const label = parent.text || 'Untitled task';
   const open = (e: React.MouseEvent) => {
-    // Jump to the parent's board. Stops propagation so clicking the crumb doesn't also fire the
-    // row's own "open this task" handler.
+    // Open the parent itself — a crumb that names a task and lands on its board instead reads as
+    // a broken link. Stops propagation so clicking the crumb doesn't also fire the row's own
+    // "open this task" handler.
     e.stopPropagation();
-    setActiveTab(parent.homeTabId);
+    navigate(boardTaskPath(parent.homeTabId, parent.id));
   };
 
   return (

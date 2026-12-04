@@ -27,6 +27,16 @@ automatically on boot — always take a backup before upgrading.
 
 ### Added
 
+- **Hide filters on a board** — every filter (status, sprint, assignee, priority, and due date or a
+  custom field from the table) can now hide its values instead of showing only them; flip it with the
+  Only / Hide switch in the filter menu, the toggle before the status pills, or the "is / is not" on a
+  filter's chip. Alt+click a status pill hides it. In the search, `-word` hides tasks that mention it.
+- **Filter from the table** — right-click a value (a sprint, an assignee, a status, a field's value…)
+  and choose *Show only* or *Hide*, or clear that column's filter. Filters the filter menu has no
+  picker for show as chips in the bar, each removable in place.
+- **Boards remember how you left them** — the view (Table, Notes, Files), which sub-task lists are
+  folded, and the search text now survive going to a task, another board or the calendar and back.
+  The view and folds are kept per board in the browser; the search for the browser tab.
 - **Session journal convention** (`docs/claude-code/journal/`) — a documented way to use one board as an
   agent's durable memory across machines and sessions, so work started on one machine can be continued
   from another. Four states (Handoff, In session, Absorbed, Stale), sprint rollups to bound how much an
@@ -102,6 +112,12 @@ automatically on boot — always take a backup before upgrading.
   alone. Values today's board would refuse (an assignee who has since left) are kept as they are
   and reported rather than forced, and the restore is itself recorded — so it can be walked back
   from the same list.
+
+### Fixed
+
+- **Task page breadcrumbs** end on the task you are viewing, so the crumb before it is its parent —
+  the parent used to be last, which made the board crumb look like one step back when it was two.
+  A sub-task's inline "Parent ›" crumb now opens the parent task rather than just its board.
 
 ### Removed
 

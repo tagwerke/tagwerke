@@ -11,7 +11,7 @@ import { actionForField, actionsFor, type ChoiceOption, type FocusField, type Ta
 import type { ID } from '../../types';
 import { EmptyState } from './EmptyState';
 
-export function TaskActionMenu({ ids, tabId, focusField, x, y, onClose, onStep }: {
+export function TaskActionMenu({ ids, tabId, focusField, x, y, onClose, onStep, extra }: {
   ids: ID[];
   tabId: ID;
   /** Open directly into this field's choices — a table cell click. */
@@ -21,9 +21,13 @@ export function TaskActionMenu({ ids, tabId, focusField, x, y, onClose, onStep }
   onClose: () => void;
   /** A table cell's menu: ←/→ close it and move to the neighbouring cell instead. */
   onStep?: (dir: -1 | 1) => void;
+  /** Listed first, above a rule: what the caller can do with the spot that was clicked (the
+   *  table's "show only / hide this value"). Not task actions, so they have no shortcut key. */
+  extra?: TaskAction[];
 }) {
   const ctx = useMemo(() => ({ ids, tabId }), [ids, tabId]);
-  const actions = useMemo(() => actionsFor(ctx), [ctx]);
+  const actions = useMemo(() => [...(extra ?? []), ...actionsFor(ctx)], [ctx, extra]);
+  const lastExtra = extra?.length ? extra[extra.length - 1].id : null;
   // Which action's choices are showing. Seeded from focusField, but only if that action is
   // actually available here — a cell for a field the caller may not edit falls back to the list.
   const [openAction, setOpenAction] = useState<TaskAction | null>(() => {
@@ -164,13 +168,13 @@ export function TaskActionMenu({ ids, tabId, focusField, x, y, onClose, onStep }
               <button
                 type="button"
                 role="menuitem"
-                className={`task-menu-item ${i === highlight ? 'is-active' : ''} ${action?.danger ? 'is-danger' : ''} ${choice?.selected ? 'is-selected' : ''}`}
+                className={`task-menu-item ${i === highlight ? 'is-active' : ''} ${action?.danger ? 'is-danger' : ''} ${choice?.selected ? 'is-selected' : ''} ${action && action.id === lastExtra && i < rows.length - 1 ? 'is-group-end' : ''}`}
                 onMouseEnter={() => setHighlight(i)}
                 onMouseDown={(e) => { e.preventDefault(); choose(i); }}
               >
                 {choice?.swatchStyle && <span className="task-menu-swatch" style={choice.swatchStyle} />}
                 <span className="task-menu-label">{row.label}</span>
-                {choice?.hint && <span className="task-menu-hint">{choice.hint}</span>}
+                {(choice?.hint ?? action?.hint) && <span className="task-menu-hint">{choice?.hint ?? action?.hint}</span>}
                 {action?.key && <span className="task-menu-key">{action.key}</span>}
                 {action?.options && (
                   <svg className="task-menu-more" viewBox="0 0 16 16" width="10" height="10" aria-hidden>

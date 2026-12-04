@@ -228,6 +228,13 @@ export function TaskPage({ taskId, boardId }: { taskId: ID; boardId: ID }) {
               </button>
             </span>
           ))}
+          {/* The trail ends on the task you are looking at, not on its parent. Without it the last
+              crumb read as "here", so the one before it — the parent's parent — looked like one
+              step back and was two. Not a button: it goes nowhere. */}
+          <span className="task-crumb-step">
+            <span className="task-crumb-sep" aria-hidden>›</span>
+            <span className="task-crumb is-current" aria-current="page">{task.text || 'Untitled task'}</span>
+          </span>
           {editable && (
             <button
               type="button"

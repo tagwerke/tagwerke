@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useStore } from '../store';
 import { TabCard } from './TabCard';
 import { Masonry } from './Masonry';
-import { matchesFilters } from './board/workFilters';
+import { filtersFromLists, matchesFilters } from './board/workFilters';
 import { extractDocText } from '../util/docText';
 
 export function Board() {
@@ -13,7 +13,7 @@ export function Board() {
 
   const passes = useMemo(() => {
     // The task facets; the search text is matched against the board as a whole, below.
-    const facets = { ...filter, sprints: [], query: '' };
+    const facets = filtersFromLists(filter);
     const facetsOn = filter.assignees.length > 0 || filter.statuses.length > 0 || filter.priorities.length > 0;
     return (tabId: string): boolean => {
       const tab = tabs[tabId];

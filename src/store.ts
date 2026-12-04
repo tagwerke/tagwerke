@@ -11,6 +11,7 @@ import { compareRank, rankAfter, rankBetween } from '../shared/rank';
 import { MAX_TASK_DEPTH } from '../shared/tree';
 import { DEFAULT_STATES, firstDoneKey, isDone, isTerminal, startKey } from '../shared/status';
 import type { Wallpaper } from '../shared/wallpaper';
+import { readBoardView, writeBoardView } from './util/boardPrefs';
 
 export function nextPosition(orders: number[]): number {
   return orders.length ? Math.max(...orders) + 1 : 0;
@@ -539,10 +540,11 @@ export const useStore = create<RootState & Actions & DocumentsSlice>()((set, get
         }));
       },
       setActiveTab(id) {
-        // Opening a board lands on the doc view; leaving resets too (harmless). Any board /
-        // space / home selection also leaves the calendar (they share the main content area)
-        // and closes an open task page — it belonged to wherever we're navigating away from.
-        set({ activeTabId: id, boardView: 'table', plannerOpen: false, openTaskId: null, boardSettings: null });
+        // Any board / space / home selection also leaves the calendar (they share the main content
+        // area) and closes an open task page — it belonged to wherever we're navigating away from.
+        // The view is the one this board was last left on (boardPrefs), so coming back from
+        // another board or the calendar does not drop you on the table every time.
+        set({ activeTabId: id, boardView: id ? readBoardView(id) : 'table', plannerOpen: false, openTaskId: null, boardSettings: null });
       },
       offerCascadeFor(ids) {
         // The bulk counterpart of offerCascade: ONE offer for the whole selection. Calling the
@@ -592,6 +594,8 @@ export const useStore = create<RootState & Actions & DocumentsSlice>()((set, get
         set({ openTaskId: null, plannerOpen: false, boardSettings: section });
       },
       setBoardView(view) {
+        const tabId = get().activeTabId;
+        if (tabId) writeBoardView(tabId, view);
         set({ boardView: view });
       },
 

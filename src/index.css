@@ -1942,6 +1942,8 @@ body.is-tab-dragging .navtab-main, body.is-tab-dragging .space-main, body.is-tab
 .task-crumb.is-board { display: inline-flex; align-items: center; gap: 4px; margin-left: -6px; }
 .task-crumb.is-board span { overflow: hidden; text-overflow: ellipsis; }
 .task-crumb:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink); }
+.task-crumb.is-current { color: var(--ink); font-weight: 600; cursor: default; }
+.task-crumb.is-current:hover { background: none; }
 .task-crumb-sep { color: var(--ink-mute); }
 .task-page-menu { margin-left: auto; flex: none; width: 30px; height: 30px; }
 
@@ -2385,6 +2387,8 @@ body.is-tab-dragging .navtab-main, body.is-tab-dragging .space-main, body.is-tab
 }
 .task-menu-list { list-style: none; margin: 0; padding: 4px; }
 .task-menu-item.is-danger { color: var(--pop); }
+/* The filter actions a right-click on a value puts first, set off from the task's own. */
+.task-menu-list li:has(> .is-group-end) { border-bottom: 1px solid var(--line); margin-bottom: 4px; padding-bottom: 4px; }
 .task-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-menu-hint,
 .task-menu-key {
@@ -2824,7 +2828,7 @@ body.is-tab-dragging .navtab-main, body.is-tab-dragging .space-main, body.is-tab
 }
 .work-filter-menu {
   position: absolute; top: calc(100% + 6px); right: 0; z-index: 30;
-  width: 320px; max-width: calc(100vw - 32px); box-sizing: border-box;
+  width: 380px; max-width: calc(100vw - 32px); box-sizing: border-box;
   display: flex; flex-direction: column; gap: 10px;
   padding: 10px 12px 12px;
   background: var(--bg-elev);
@@ -2852,6 +2856,58 @@ body.is-tab-dragging .navtab-main, body.is-tab-dragging .space-main, body.is-tab
 }
 .work-status-count { font-family: var(--mono); font-size: var(--fs-xs); color: var(--ink-soft); }
 .pill[aria-pressed='true'] .work-status-count { color: inherit; opacity: 0.7; }
+/* Hide rules: a pressed pill is one taken OFF the board, so it reads as struck out rather than
+   picked. Same for the menu's priority pills and its tags. */
+.is-hiding > .pill[aria-pressed='true'] {
+  background: none; box-shadow: none; border-style: dashed; color: var(--ink-mute);
+  text-decoration: line-through; text-decoration-thickness: 1.5px;
+}
+.is-hiding > .pill[aria-pressed='true'] .list-dot { opacity: 0.45; }
+.work-status-mode {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px;
+  border: 1px solid transparent; border-radius: 999px; background: none; cursor: pointer;
+  font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--ink-mute);
+}
+.work-status-mode:hover { color: var(--ink); border-color: var(--line-strong); }
+.is-hiding > .work-status-mode { color: var(--ink); border-color: var(--line-strong); }
+
+/* One chip per rule the bar has no pills for — the ones a right-click makes. */
+.work-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.work-chip {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 280px; padding: 2px 4px 2px 10px;
+  border: 1px solid var(--line-strong); border-radius: 999px; background: var(--bg-elev);
+  font-size: var(--fs-sm); color: var(--ink);
+}
+.work-chip.is-hiding { border-style: dashed; }
+.work-chip-dim { color: var(--ink-soft); white-space: nowrap; }
+.work-chip-mode {
+  border: 0; background: none; padding: 0 2px; font: inherit; font-weight: 600; color: var(--ink-mute);
+  cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; white-space: nowrap;
+}
+.work-chip-mode:hover { color: var(--ink); }
+.work-chip-values { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.work-chip.is-hiding .work-chip-values { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.work-chip-x, .work-filter-tag-x {
+  flex: none; width: 18px; height: 18px; display: inline-grid; place-items: center;
+  border: 0; border-radius: 50%; background: none; color: var(--ink-mute); cursor: pointer; font-size: 14px; line-height: 1;
+}
+.work-chip-x:hover, .work-filter-tag-x:hover { background: var(--line); color: var(--ink); }
+
+/* The menu's rows: Only / Hide, then the picker. */
+.work-filter-ctl { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.work-filter-ctl > :last-child { flex: 1; min-width: 0; }
+.seg.work-filter-mode { flex: none; padding: 1px; }
+.seg.work-filter-mode button { padding: 2px 8px; font-size: var(--fs-xs); }
+.work-filter-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.work-filter-tag {
+  display: inline-flex; align-items: center; gap: 2px; padding: 1px 2px 1px 8px; max-width: 100%;
+  border: 1px solid var(--line-strong); border-radius: 999px; font-size: var(--fs-xs); color: var(--ink);
+}
+.work-filter-tags.is-hiding .work-filter-tag { border-style: dashed; }
+.work-filter-tags.is-hiding .work-filter-tag-text { text-decoration: line-through; }
+.work-filter-tag-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work-filter-hint { margin: 0; font-size: var(--fs-xs); color: var(--ink-mute); line-height: 1.45; }
+.work-filter-hint kbd { font-family: var(--mono); font-size: inherit; padding: 0 3px; border: 1px solid var(--line-strong); border-radius: 3px; }
 @media (max-width: 720px) {
   .work-search { flex: 1 1 100%; }
 }

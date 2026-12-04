@@ -20,7 +20,7 @@ import { formatDateChip, todayISO } from '../../util/dates';
 import type { FocusField } from '../../tasks/actions';
 import { COL, columnAt, gridOf, openCol, type ColumnDef } from './workColumns';
 import { AddColumn, FieldColumnMenu } from './ColumnPopovers';
-import { descriptionMatch } from './workFilters';
+import { descriptionMatch, valueOf, type FilterAt, type FilterDim } from './workFilters';
 import type { BoardField, FieldValue } from '../../../shared/fields';
 import { FIELD_INPUT_TYPE, fieldLink, invalidFieldMessage, parseFieldInput } from '../../tasks/fields';
 import { showToast } from '../../toast/useToast';
@@ -54,8 +54,9 @@ export function WorkTable({
   onSort: (key: SortKey) => void;
   selection: Set<ID>;
   onSelect: (id: ID, mode: 'toggle' | 'range' | 'only') => void;
-  /** `onStep` is set for a cell's menu: ←/→ inside it leave for the neighbouring cell. */
-  onOpenMenu: (ids: ID[], x: number, y: number, field?: FocusField, onStep?: (dir: -1 | 1) => void) => void;
+  /** `onStep` is set for a cell's menu: ←/→ inside it leave for the neighbouring cell. `filterAt`
+   *  is the value under a right-click, which the menu offers to show only or hide. */
+  onOpenMenu: (ids: ID[], x: number, y: number, field?: FocusField, onStep?: (dir: -1 | 1) => void, filterAt?: FilterAt) => void;
   onOpenTask: (id: ID) => void;
   /** Tri-state over the rows on screen: select all of them, or clear the selection. */
   onSelectAll: (select: boolean) => void;
@@ -215,6 +216,15 @@ export function WorkTable({
   const today = todayISO();
   const states = useBoardStates(tabId);
 
+  /** The filterable value in the cell an event happened in: a built-in column's or a field's. The
+   *  title and Parent are not values a board is filtered by. */
+  const filterAtCell = (t: Task, target: EventTarget): FilterAt | undefined => {
+    const el = (target as Element).closest?.('[data-col]');
+    const column = el ? columnAt(columns, Number(el.getAttribute('data-col'))) : undefined;
+    const dim: FilterDim | undefined = column?.boardField ? `f:${column.boardField.key}` : column?.field;
+    return dim ? { dim, value: valueOf(t, dim) } : undefined;
+  };
+
   const cell = (t: Task, col: ColumnDef): React.ReactNode => {
     if (col.boardField) return <FieldValueCell field={col.boardField} value={t.fields?.[col.boardField.key]} />;
     switch (col.id) {
@@ -365,7 +375,7 @@ export function WorkTable({
                   onContextMenu={(e) => {
                     e.preventDefault();
                     const ids = selection.has(t.id) ? [...selection] : [t.id];
-                    onOpenMenu(ids, e.clientX, e.clientY);
+                    onOpenMenu(ids, e.clientX, e.clientY, undefined, undefined, filterAtCell(t, e.target));
                   }}
                 >
                   <span
