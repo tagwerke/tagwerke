@@ -48,6 +48,7 @@ SELECT "id", "user_id", 'admin', "project_id", "position", "starred", "starred_p
 ON CONFLICT ("tab_id", "user_id") DO NOTHING;--> statement-breakpoint
 UPDATE "tabs" SET "created_by" = "user_id" WHERE "created_by" IS NULL;--> statement-breakpoint
 UPDATE "tasks" SET "created_by" = "user_id" WHERE "created_by" IS NULL;--> statement-breakpoint
--- Seed the first platform admin. Edit the email if your founder account differs;
--- a no-match simply updates 0 rows (harmless) and you can promote later.
-UPDATE "users" SET "role" = 'admin' WHERE "email" = 'kirill.k.knyazev@gmail.com';
+-- Historical: this promoted the original development account to platform admin. On a new install
+-- no users exist yet, so it updates 0 rows; promote an admin with `npm run promote-admin`.
+-- (Edited after release to remove a personal address. Applied migrations are never re-run.)
+UPDATE "users" SET "role" = 'admin' WHERE "email" = 'founder@example.com';

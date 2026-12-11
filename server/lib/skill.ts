@@ -11,7 +11,7 @@ import type { FastifyRequest } from 'fastify';
 
 const SOURCE = new URL('../../docs/claude-code/SKILL.md', import.meta.url);
 /** The instance the source file uses in its examples. */
-const EXAMPLE_URL = 'https://tagwerke.knyazev.ca';
+const EXAMPLE_URL = 'https://tagwerke.example.com';
 const TITLE = '# Tagwerke from Claude Code';
 
 let cached: { text: string; version: string } | null | undefined;

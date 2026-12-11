@@ -260,7 +260,7 @@ export function AdminConsole() {
           </label>
           <label className="sso-row">
             <span>Allowed email domain</span>
-            <input value={oidc.allowedDomain ?? ''} disabled={busy} placeholder="knyazev.ca" onChange={(e) => setOidc({ ...oidc, allowedDomain: e.target.value })} />
+            <input value={oidc.allowedDomain ?? ''} disabled={busy} placeholder="example.com" onChange={(e) => setOidc({ ...oidc, allowedDomain: e.target.value })} />
           </label>
           <label className="sso-row">
             <span>Button label</span>

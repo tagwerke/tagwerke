@@ -20,10 +20,13 @@ async function userId(email: string): Promise<string> {
 }
 
 async function main() {
-  const owner = await userId('kirill@knyazev.ca');
+  // The board owner is an existing account on the database this runs against.
+  const ownerEmail = process.env.TEST_OWNER_EMAIL;
+  if (!ownerEmail) throw new Error("set TEST_OWNER_EMAIL to an existing user's email");
+  const owner = await userId(ownerEmail);
   const other = await userId('bob@example.com');
 
-  // A normal (non-today) board owned by kirill.
+  // A normal (non-today) board owned by the test owner.
   const boards = await db.select().from(schema.tabs).where(eq(schema.tabs.createdBy, owner));
   const board = boards.find((b) => b.type !== 'today');
   if (!board) throw new Error('no normal board for owner');

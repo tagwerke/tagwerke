@@ -21,14 +21,14 @@ log as the user, tagged "via token" — so act as carefully as they would.
    under Security (*Add a passkey*, or *Enable two-factor*), then create the token.
 5. Put it in your environment, never in a file that gets committed and never in chat:
    ```sh
-   export TAGWERKE_URL=https://tagwerke.knyazev.ca
+   export TAGWERKE_URL=https://tagwerke.example.com
    export TAGWERKE_TOKEN=tgw_pat_...
    ```
    To change what a token can do, create a new one and revoke the old one (Security → ✕).
 6. Install this skill from your instance, so it always matches the server it describes:
    ```sh
    mkdir -p ~/.claude/skills/tagwerke
-   curl -sS https://tagwerke.knyazev.ca/api/skill.md -o ~/.claude/skills/tagwerke/SKILL.md
+   curl -sS https://tagwerke.example.com/api/skill.md -o ~/.claude/skills/tagwerke/SKILL.md
    ```
 
 A token can never touch secrets, members/sharing, board settings, account security, or other

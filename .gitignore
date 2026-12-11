@@ -29,7 +29,6 @@ research-*/
 internal/
 backups/
 verify-out/
-knyazev.ca*
 *.mbox
 
 # Editor directories and files

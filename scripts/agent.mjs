@@ -12,9 +12,13 @@ import { existsSync } from 'node:fs';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 const token = process.env.TAGWERKE_AGENT_TOKEN;
-const base = (process.env.TAGWERKE_URL ?? 'https://tagwerke.knyazev.ca').replace(/\/$/, '');
+const base = (process.env.TAGWERKE_URL ?? '').replace(/\/$/, '');
 if (!token) {
   console.error('TAGWERKE_AGENT_TOKEN is not set (put it in .env).');
+  process.exit(1);
+}
+if (!base) {
+  console.error('TAGWERKE_URL is not set (put your instance address, e.g. https://tagwerke.example.com, in .env).');
   process.exit(1);
 }
 

@@ -2,11 +2,9 @@
 
 ## Reporting a vulnerability
 
-Please report suspected vulnerabilities **privately**:
-
-- Email: **<kirill.k.knyazev@gmail.com>** with subject line `[SECURITY] Tagwerke`
-- Or use GitHub's private vulnerability reporting ("Report a vulnerability" under the
-  Security tab) once the repository is public.
+Please report suspected vulnerabilities **privately**, through GitHub's private vulnerability
+reporting: [Report a vulnerability](https://github.com/tagwerke/tagwerke/security/advisories/new)
+(also under the repository's Security tab). Only the maintainers can see the report.
 
 Please do **not** open a public issue for security reports.
 

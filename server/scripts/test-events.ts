@@ -20,7 +20,10 @@ function ymd(d: Date): string {
 }
 
 async function main() {
-  const owner = (await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, 'kirill@knyazev.ca')).limit(1))[0].id;
+  // The board owner is an existing account on the database this runs against.
+  const ownerEmail = process.env.TEST_OWNER_EMAIL;
+  if (!ownerEmail) throw new Error("set TEST_OWNER_EMAIL to an existing user's email");
+  const owner = (await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, ownerEmail)).limit(1))[0].id;
   const board = (await db.select().from(schema.tabs).where(eq(schema.tabs.createdBy, owner))).find((b) => b.type !== 'today')!;
 
   // Weekly event starting "today".
