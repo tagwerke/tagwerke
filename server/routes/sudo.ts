@@ -23,7 +23,7 @@ import { requireAdmin, requireAuth } from '../auth/guard.ts';
 import { grantSudo, sudoActive } from '../auth/session.ts';
 import { verifyPassword } from '../auth/password.ts';
 import { verifyTotp, consumeBackupCode } from '../lib/totp.ts';
-import { webauthnRp, setWebauthnChallenge, readWebauthnChallenge, clearWebauthnChallenge } from '../auth/webauthn.ts';
+import { webauthnRp, setWebauthnChallenge, takeWebauthnChallenge } from '../auth/webauthn.ts';
 import { recordAudit } from '../lib/audit.ts';
 
 const sudoBody = z.object({ password: z.string().optional(), totp: z.string().optional() });
@@ -98,6 +98,9 @@ function stepUpRoutes(base: string, guard: Guard) {
     });
 
     // Passkey step-up — the elevation path for admins who sign in via SSO (no password/TOTP).
+    // User verification is required: a grant must not come from a bare touch on a PIN-less key.
+    // The challenge is bound to this user and to 'sudo', so a captured login response can't be
+    // replayed here (and vice versa).
     app.post(`${base}/passkey/options`, SUDO_RL, async (req, reply) => {
       const creds = await db
         .select({ credentialId: schema.webauthnCredentials.credentialId, transports: schema.webauthnCredentials.transports })
@@ -107,16 +110,15 @@ function stepUpRoutes(base: string, guard: Guard) {
       const { rpID } = webauthnRp();
       const options = await generateAuthenticationOptions({
         rpID,
-        userVerification: 'preferred',
+        userVerification: 'required',
         allowCredentials: creds.map((c) => ({ id: c.credentialId, transports: (c.transports as AuthenticatorTransportFuture[] | null) ?? undefined })),
       });
-      setWebauthnChallenge(req, reply, options.challenge);
+      setWebauthnChallenge(req, reply, options.challenge, 'sudo', req.user!.id);
       return options;
     });
 
     app.post(`${base}/passkey/verify`, SUDO_RL, async (req, reply) => {
-      const challenge = readWebauthnChallenge(req);
-      clearWebauthnChallenge(reply);
+      const challenge = takeWebauthnChallenge(req, reply, 'sudo', req.user!.id);
       if (!challenge) return reply.code(400).send({ error: 'no challenge' });
       const body = req.body as { response: AuthenticationResponseJSON };
       const credId = body.response?.id;
@@ -141,7 +143,7 @@ function stepUpRoutes(base: string, guard: Guard) {
             counter: cred.counter,
             transports: (cred.transports as AuthenticatorTransportFuture[] | null) ?? undefined,
           },
-          requireUserVerification: false,
+          requireUserVerification: true,
         });
       } catch {
         return reply.code(401).send({ error: 'verification failed' });

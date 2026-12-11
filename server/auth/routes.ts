@@ -253,7 +253,9 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     return reply.send({ ok: true });
   });
 
-  // Redeem a reset token: set a new password, consume the token, log out everywhere.
+  // Redeem a reset token: set a new password, consume the token, log out everywhere — and remove
+  // every passkey. A passkey outlives sessions, so a reset that kept them would leave in place
+  // whatever a past intruder registered; "log out everywhere" has to mean every way in.
   app.post('/api/auth/reset', authRateLimit, async (req, reply) => {
     const parsed = resetBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid request' });
@@ -269,8 +271,12 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     await db.update(schema.users).set({ passwordHash, failedAttempts: 0, lockedUntil: null }).where(eq(schema.users.id, row.userId));
     await db.update(schema.passwordResetTokens).set({ usedAt: now }).where(eq(schema.passwordResetTokens.token, row.token));
     await deleteUserSessions(row.userId); // invalidate all existing sessions
-    recordAudit({ actorId: row.userId, action: 'password_reset', targetType: 'user', targetId: row.userId, status: 200 });
-    return reply.send({ ok: true });
+    const removed = await db
+      .delete(schema.webauthnCredentials)
+      .where(eq(schema.webauthnCredentials.userId, row.userId))
+      .returning({ id: schema.webauthnCredentials.id });
+    recordAudit({ actorId: row.userId, action: 'password_reset', targetType: 'user', targetId: row.userId, payload: { passkeysRemoved: removed.length }, status: 200 });
+    return reply.send({ ok: true, passkeysRemoved: removed.length });
   });
 
   // ── MFA / TOTP ──────────────────────────────────────────────────────────

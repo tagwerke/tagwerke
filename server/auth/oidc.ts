@@ -208,9 +208,16 @@ export async function oidcRoutes(app: FastifyInstance): Promise<void> {
       return reply.redirect(`${base()}/?sso_error=deactivated`);
     }
 
-    const sessionId = await createSession(user.id);
+    // An account whose ONLY credential is SSO (no password, no 2FA, no passkey) has nothing to
+    // step up with, so this fresh identity-provider login is its step-up: the session starts with
+    // the ten-minute grant. Without it such a user could never add a first passkey (which needs
+    // sudo) or reach anything else behind step-up. Accounts with any other credential step up
+    // with it as usual.
+    const hasPasskey = (await db.select({ id: schema.webauthnCredentials.id }).from(schema.webauthnCredentials).where(eq(schema.webauthnCredentials.userId, user.id)).limit(1)).length > 0;
+    const ssoOnly = !user.passwordHash && !user.totpEnabled && !hasPasskey;
+    const sessionId = await createSession(user.id, { sudo: ssoOnly });
     setSessionCookie(req, reply, sessionId);
-    recordAudit({ actorId: user.id, action: 'sso_login', targetType: 'user', targetId: user.id, status: 200 });
+    recordAudit({ actorId: user.id, action: 'sso_login', targetType: 'user', targetId: user.id, payload: ssoOnly ? { sudo: true } : undefined, status: 200 });
     return reply.redirect(`${base()}/`);
   });
 }

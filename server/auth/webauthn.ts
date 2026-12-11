@@ -1,7 +1,13 @@
 // Passkeys (WebAuthn) — passwordless, phishing-resistant login. Registration attaches a
 // credential to the logged-in account; authentication is usernameless (discoverable keys).
 // A passkey login is strong single-step: no password, no TOTP on top (same trust model as
-// SSO). The crypto is handled by @simplewebauthn/server. See AUTH_IMPLEMENTATION_PLAN.md (Slice 8).
+// SSO). That is only sound because user verification (biometric or PIN) is REQUIRED, which makes
+// the passkey two factors on its own — a bare touch on a PIN-less security key is refused.
+// The crypto is handled by @simplewebauthn/server. See AUTH_IMPLEMENTATION_PLAN.md (Slice 8).
+//
+// Adding a passkey needs a fresh step-up (sudo): a passkey outlives sessions, so without it a
+// borrowed or stolen session could plant one and keep a way in after the victim logs out
+// everywhere. The owner is emailed whenever one is added.
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -17,10 +23,11 @@ import {
   type AuthenticationResponseJSON,
 } from '@simplewebauthn/server';
 import { db, schema } from '../db/client.ts';
-import { requireAuth } from './guard.ts';
+import { requireAuth, requireSudo } from './guard.ts';
 import { cookieSecure, createSession, setSessionCookie } from './session.ts';
+import { putChallenge, takeChallenge, type CeremonyPurpose } from './challenges.ts';
 import { recordAudit } from '../lib/audit.ts';
-import { appUrl } from '../lib/email.ts';
+import { appUrl, isEmailConfigured, passkeyAddedEmail, sendEmail } from '../lib/email.ts';
 
 const WEBAUTHN_COOKIE = 'do_webauthn';
 const rateLimit = { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } };
@@ -32,26 +39,35 @@ function rp(): { rpID: string; origin: string; rpName: string } {
   return { rpID: url.hostname, origin: url.origin, rpName: process.env.ORG_NAME ?? 'do' };
 }
 
-function setChallenge(req: FastifyRequest, reply: FastifyReply, challenge: string): void {
-  reply.setCookie(WEBAUTHN_COOKIE, challenge, { path: '/', httpOnly: true, sameSite: 'lax', secure: cookieSecure(req), signed: true, maxAge: 300 });
+// The challenge itself stays on the server (challenges.ts); the cookie holds only a handle to it.
+function setChallenge(req: FastifyRequest, reply: FastifyReply, challenge: string, purpose: CeremonyPurpose, userId: string | null): void {
+  const handle = putChallenge(challenge, purpose, userId);
+  reply.setCookie(WEBAUTHN_COOKIE, handle, { path: '/', httpOnly: true, sameSite: 'lax', secure: cookieSecure(req), signed: true, maxAge: 300 });
 }
-function readChallenge(req: FastifyRequest): string | null {
+/** Spend the request's challenge for this ceremony (single-use), and clear the cookie. */
+function takeRequestChallenge(req: FastifyRequest, reply: FastifyReply, purpose: CeremonyPurpose, userId: string | null): string | null {
+  reply.clearCookie(WEBAUTHN_COOKIE, { path: '/' });
   const raw = req.cookies[WEBAUTHN_COOKIE];
   if (!raw) return null;
   const u = req.unsignCookie(raw);
-  return u.valid && u.value ? u.value : null;
+  return u.valid && u.value ? takeChallenge(u.value, purpose, userId) : null;
 }
-const clearChallenge = (reply: FastifyReply) => reply.clearCookie(WEBAUTHN_COOKIE, { path: '/' });
 
-// Reused by the admin step-up (sudo) passkey ceremony in routes/sudo.ts.
+// Reused by the step-up (sudo) passkey ceremony in routes/sudo.ts.
 export const webauthnRp = rp;
 export const setWebauthnChallenge = setChallenge;
-export const readWebauthnChallenge = readChallenge;
-export const clearWebauthnChallenge = clearChallenge;
+export const takeWebauthnChallenge = takeRequestChallenge;
+
+/** Tell the owner a passkey was added — the one signal they get if it wasn't them. Best effort. */
+function notifyPasskeyAdded(req: FastifyRequest, email: string, nickname: string): void {
+  if (!isEmailConfigured()) return;
+  const mail = passkeyAddedEmail(nickname, `${appUrl().replace(/\/$/, '')}/`);
+  sendEmail({ to: email, ...mail }).catch((err) => req.log.error({ err }, 'passkey-added email failed to send'));
+}
 
 export async function passkeyRoutes(app: FastifyInstance): Promise<void> {
   // ── Registration (attaches a passkey to the logged-in account) ──────────────
-  app.post('/api/auth/passkey/register/options', { ...rateLimit, preHandler: requireAuth }, async (req, reply) => {
+  app.post('/api/auth/passkey/register/options', { ...rateLimit, preHandler: [requireAuth, requireSudo] }, async (req, reply) => {
     const userId = req.user!.id;
     const existing = await db
       .select({ credentialId: schema.webauthnCredentials.credentialId, transports: schema.webauthnCredentials.transports })
@@ -65,16 +81,15 @@ export async function passkeyRoutes(app: FastifyInstance): Promise<void> {
       userID: new TextEncoder().encode(userId),
       attestationType: 'none',
       excludeCredentials: existing.map((c) => ({ id: c.credentialId, transports: (c.transports as AuthenticatorTransportFuture[] | null) ?? undefined })),
-      authenticatorSelection: { residentKey: 'required', userVerification: 'preferred' },
+      authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
     });
-    setChallenge(req, reply, options.challenge);
+    setChallenge(req, reply, options.challenge, 'register', userId);
     return options;
   });
 
-  app.post('/api/auth/passkey/register/verify', { ...rateLimit, preHandler: requireAuth }, async (req, reply) => {
+  app.post('/api/auth/passkey/register/verify', { ...rateLimit, preHandler: [requireAuth, requireSudo] }, async (req, reply) => {
     const userId = req.user!.id;
-    const challenge = readChallenge(req);
-    clearChallenge(reply);
+    const challenge = takeRequestChallenge(req, reply, 'register', userId);
     if (!challenge) return reply.code(400).send({ error: 'no challenge' });
     const body = req.body as { response: RegistrationResponseJSON; nickname?: string };
     const { rpID, origin } = rp();
@@ -86,7 +101,7 @@ export async function passkeyRoutes(app: FastifyInstance): Promise<void> {
         expectedChallenge: challenge,
         expectedOrigin: origin,
         expectedRPID: rpID,
-        requireUserVerification: false,
+        requireUserVerification: true,
       });
     } catch (err) {
       req.log.error({ err }, 'passkey registration verify failed');
@@ -95,6 +110,8 @@ export async function passkeyRoutes(app: FastifyInstance): Promise<void> {
     if (!verification.verified || !verification.registrationInfo) return reply.code(400).send({ error: 'not verified' });
 
     const { credential, credentialDeviceType, credentialBackedUp } = verification.registrationInfo;
+    // Capped like rename (60); it is also quoted in the security email.
+    const nickname = (typeof body.nickname === 'string' ? body.nickname.trim().slice(0, 60) : '') || 'Passkey';
     await db.insert(schema.webauthnCredentials).values({
       id: nanoid(),
       userId,
@@ -104,9 +121,10 @@ export async function passkeyRoutes(app: FastifyInstance): Promise<void> {
       transports: credential.transports ?? null,
       deviceType: credentialDeviceType,
       backedUp: credentialBackedUp,
-      nickname: body.nickname?.trim() || 'Passkey',
+      nickname,
     });
     recordAudit({ actorId: userId, action: 'passkey_registered', targetType: 'user', targetId: userId, status: 200 });
+    notifyPasskeyAdded(req, req.user!.email, nickname);
     return reply.send({ ok: true });
   });
 
@@ -114,14 +132,13 @@ export async function passkeyRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/auth/passkey/login/options', rateLimit, async (req, reply) => {
     const { rpID } = rp();
     // Empty allowCredentials → the browser offers any discoverable passkey for this RP.
-    const options = await generateAuthenticationOptions({ rpID, userVerification: 'preferred' });
-    setChallenge(req, reply, options.challenge);
+    const options = await generateAuthenticationOptions({ rpID, userVerification: 'required' });
+    setChallenge(req, reply, options.challenge, 'login', null);
     return options;
   });
 
   app.post('/api/auth/passkey/login/verify', rateLimit, async (req, reply) => {
-    const challenge = readChallenge(req);
-    clearChallenge(reply);
+    const challenge = takeRequestChallenge(req, reply, 'login', null);
     if (!challenge) return reply.code(400).send({ error: 'no challenge' });
     const body = req.body as { response: AuthenticationResponseJSON };
     const credId = body.response?.id;
@@ -157,7 +174,7 @@ export async function passkeyRoutes(app: FastifyInstance): Promise<void> {
           counter: cred.counter,
           transports: (cred.transports as AuthenticatorTransportFuture[] | null) ?? undefined,
         },
-        requireUserVerification: false,
+        requireUserVerification: true,
       });
     } catch (err) {
       req.log.error({ err }, 'passkey authentication verify failed');

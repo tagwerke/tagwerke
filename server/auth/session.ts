@@ -20,9 +20,10 @@ function nowMs(): number {
   return Date.now();
 }
 
-export async function createSession(userId: string): Promise<string> {
+/** `sudo`: start the session with a step-up grant — only for a login that IS the step-up (see oidc.ts). */
+export async function createSession(userId: string, opts: { sudo?: boolean } = {}): Promise<string> {
   const id = nanoid(32);
-  await db.insert(schema.sessions).values({ id, userId, expiresAt: expiry() });
+  await db.insert(schema.sessions).values({ id, userId, expiresAt: expiry(), sudoAt: opts.sudo ? new Date() : null });
   return id;
 }
 

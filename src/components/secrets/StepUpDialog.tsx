@@ -60,7 +60,7 @@ export function StepUpDialog({ onDone, reason = 'Secrets need a fresh sign-in. T
           <p className="secret-modal-lede">
             You sign in through your identity provider, so there is no password to confirm. Use a passkey
             {totpEnabled ? ' or your two-factor code' : ''}.{' '}
-            {!totpEnabled && 'No passkey yet? Close this, add one under Security, then try again (two-factor works too).'}
+            {!totpEnabled && 'No passkey yet? Sign out and back in through your identity provider: for ten minutes after that you won’t be asked, and you can add a passkey under Security.'}
           </p>
         )}
         {totpEnabled && (

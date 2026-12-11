@@ -296,3 +296,26 @@ export function passwordResetEmail(link: string): { subject: string; text: strin
     </p>`;
   return { subject, text, html: shell('Reset your password — link valid for 1 hour.', inner) };
 }
+
+/** Security notice: a passkey was added to the account. `link` is the app's root. */
+export function passkeyAddedEmail(nickname: string, link: string): { subject: string; text: string; html: string } {
+  const subject = 'A passkey was added to your account';
+  const text =
+    `A passkey named "${nickname}" was just added to your account. It can sign you in without a password.\n\n` +
+    `If this was you, there's nothing to do.\n\n` +
+    `If it wasn't, sign in at ${link}, remove it under Settings → Security, and reset your password. Resetting your password also removes every passkey.`;
+  const inner = `
+    <h1 style="font-family:${SERIF};font-size:20px;font-weight:600;color:${INK};margin:0 0 12px;">A passkey was added</h1>
+    <p style="font-size:14px;line-height:1.55;color:${INK_SOFT};margin:0 0 14px;">
+      A passkey named <strong style="color:${INK};">${escapeHtml(nickname)}</strong> was just added to your account. It can sign you in without a password.
+    </p>
+    <p style="font-size:14px;line-height:1.55;color:${INK_SOFT};margin:0 0 22px;">If this was you, there’s nothing to do.</p>
+    <p style="font-size:12px;line-height:1.5;color:${INK_MUTE};margin:0;border-top:1px solid ${LINE};padding-top:16px;">
+      If it wasn’t, <a href="${link}" style="color:${ACCENT};">sign in</a>, remove it under Settings → Security, and reset your password. Resetting your password also removes every passkey.
+    </p>`;
+  return { subject, text, html: shell('A passkey was added to your account.', inner) };
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}

@@ -103,7 +103,7 @@ export const auth = {
   me: () => req<{ user: SessionUser }>('/api/me'),
   forgot: (email: string) => req('/api/auth/forgot', { method: 'POST', body: JSON.stringify({ email }) }),
   reset: (token: string, password: string) =>
-    req('/api/auth/reset', { method: 'POST', body: JSON.stringify({ token, password }) }),
+    req<{ ok: true; passkeysRemoved?: number }>('/api/auth/reset', { method: 'POST', body: JSON.stringify({ token, password }) }),
   // MFA / TOTP (authenticated).
   totpEnroll: () =>
     req<{ secret: string; otpauthUrl: string; qr: string; backupCodes: string[] }>('/api/auth/totp/enroll', { method: 'POST' }),
@@ -116,6 +116,7 @@ export const auth = {
     list: () => req<{ passkeys: PasskeyInfo[] }>('/api/auth/passkey'),
     rename: (id: ID, nickname: string) => req(`/api/auth/passkey/${id}`, { method: 'PATCH', body: JSON.stringify({ nickname }) }),
     remove: (id: ID) => req(`/api/auth/passkey/${id}`, { method: 'DELETE' }),
+    // Needs a fresh step-up: the options call answers `401 sudo required` without one.
     register: async (nickname?: string) => {
       const options = await req<Parameters<typeof startRegistration>[0]['optionsJSON']>('/api/auth/passkey/register/options', { method: 'POST' });
       const response = await startRegistration({ optionsJSON: options });

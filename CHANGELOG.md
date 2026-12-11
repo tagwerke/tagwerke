@@ -119,6 +119,23 @@ automatically on boot — always take a backup before upgrading.
   the parent used to be last, which made the board crumb look like one step back when it was two.
   A sub-task's inline "Parent ›" crumb now opens the parent task rather than just its board.
 
+### Security
+
+- **Adding a passkey needs a fresh sign-in** (the ten-minute step-up), and the account's owner is
+  emailed whenever one is added. Before, any signed-in session could add one, and a passkey
+  outlives sessions — so a borrowed or stolen session could leave a lasting way in. An account that
+  signs in only through SSO (no password, two-factor or passkey) gets the step-up from the SSO
+  login itself, so it can still add its first passkey.
+- **A password reset removes every passkey**, along with every session, so it really does close
+  every way in. The reset screen says so when it happens.
+- **Passkey challenges are single-use and expire on the server.** They used to live only in a
+  signed cookie, which the server could neither expire nor spend; with synced passkeys (whose
+  signature counter is always 0) a captured sign-in could be replayed. Each challenge is now also
+  bound to its purpose (sign-in, adding a passkey, step-up) and user.
+- **Passkeys must verify the user** (biometric or PIN) to sign in, to add one, and to step up.
+  A security key without a PIN, accepted on a single touch before, now asks the browser to set
+  a PIN. Phones and laptops already verify, so nothing changes there.
+
 ### Removed
 
 - **The board's Events tab** and the board location field it held. Use the Calendar for events.

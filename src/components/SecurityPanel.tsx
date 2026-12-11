@@ -10,6 +10,7 @@ import { askConfirm } from '../confirm/useConfirm';
 import { auth, type PasskeyInfo } from '../api/client';
 import { timeAgo } from '../util/dates';
 import { PersonalTokens } from './tokens/PersonalTokens';
+import { useStepUpRun } from './tokens/useStepUpRun';
 import { Notice } from './common/Notice';
 import { EmptyState } from './common/EmptyState';
 import { Section } from './common/Section';
@@ -57,6 +58,9 @@ export function SecurityPanel() {
   const [passkeys, setPasskeys] = useState<PasskeyInfo[]>([]);
   const [pkName, setPkName] = useState('');
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
+  // Adding a passkey needs a fresh sign-in (a passkey outlives sessions); the server asks with a
+  // `401 sudo required`, and this prompts then retries once.
+  const { run: withStepUp, dialog: stepUpDialog } = useStepUpRun('Adding a passkey needs a fresh sign-in. This lasts ten minutes.');
 
   const loadPasskeys = async () => {
     try {
@@ -89,7 +93,8 @@ export function SecurityPanel() {
     setError(null);
     setNotice(null);
     try {
-      await auth.passkey.register(pkName.trim() || undefined);
+      const done = await withStepUp(() => auth.passkey.register(pkName.trim() || undefined));
+      if (done === undefined) return; // step-up cancelled
       setPkName('');
       await loadPasskeys();
       setNotice('Passkey added.');
@@ -295,6 +300,7 @@ export function SecurityPanel() {
           </>
         )}
       </div>
+      {stepUpDialog}
     </>
   );
 }

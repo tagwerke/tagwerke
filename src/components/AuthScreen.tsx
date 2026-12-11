@@ -144,8 +144,14 @@ export function AuthScreen() {
         setNotice('If that email is registered, a reset link is on its way.');
       } else if (mode === 'reset') {
         if (!resetToken) throw new Error('missing token');
-        await authApi.reset(resetToken, password);
-        setNotice('Password updated. You can sign in now.');
+        const r = await authApi.reset(resetToken, password);
+        // A reset also removes every passkey (a past intruder's included); say so, or the
+        // passkey button just stops working with no explanation.
+        setNotice(
+          r.passkeysRemoved
+            ? 'Password updated. Your passkeys were removed for safety — sign in, then add them again under Security.'
+            : 'Password updated. You can sign in now.',
+        );
         setMode('login');
         // Drop the token from the URL so a refresh doesn't reopen reset mode.
         window.history.replaceState(null, '', window.location.pathname);
