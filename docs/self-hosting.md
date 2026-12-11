@@ -23,17 +23,18 @@ generates `SESSION_SECRET` + `POSTGRES_PASSWORD` into a `chmod 600` `.env`, star
 stack, waits for `/health`, and prints your first signup invite code with the URL.
 Nothing is ever sent anywhere — see the trust notes below.
 
-Common variants (all configuration is env vars):
+Common variants (all configuration is env vars). Put the variables **after `sudo`**: one
+written in front of `curl` is given to curl, not to the script, and `sudo` drops it anyway.
 
 ```bash
 # Production with automatic HTTPS (DNS for the domain must point at this server):
-TAGWERKE_DOMAIN=tw.example.com curl -fsSL https://get.tagwerke.com | sudo sh
+curl -fsSL https://get.tagwerke.com | sudo TAGWERKE_DOMAIN=tw.example.com sh
 
 # No domain yet, but want real TLS on a public IP (opt-in, uses sslip.io DNS):
-TAGWERKE_SSLIP=1 curl -fsSL https://get.tagwerke.com | sudo sh
+curl -fsSL https://get.tagwerke.com | sudo TAGWERKE_SSLIP=1 sh
 
 # Also generate an age backup-encryption key (recommended reading first: below):
-TAGWERKE_BACKUP_KEY=1 curl -fsSL https://get.tagwerke.com | sudo sh
+curl -fsSL https://get.tagwerke.com | sudo TAGWERKE_BACKUP_KEY=1 sh
 
 # See exactly what it would do, without doing anything:
 curl -fsSL https://get.tagwerke.com | sh -s -- --dry-run

@@ -40,8 +40,11 @@ One command on any Linux server with Docker — it installs Docker if it's missi
 pulls the pinned image, starts the stack, and prints your URL and first invite:
 
 ```bash
-curl -fsSL https://get.tagwerke.com | sh
+curl -fsSL https://get.tagwerke.com | sudo sh
 ```
+
+Settings go after `sudo`, e.g. `| sudo TAGWERKE_DOMAIN=tw.example.com sh` for automatic HTTPS
+(all options: [docs/self-hosting.md](docs/self-hosting.md)).
 
 Piping to `sh` not your style? Read it first — swap `| sh` for `| less`, or download
 [`install/get.sh`](install/get.sh) and run it yourself.

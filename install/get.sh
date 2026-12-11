@@ -23,7 +23,9 @@
 # Docker (download.docker.com, only if absent), and — only if you enable TLS —
 # Caddy talking to Let's Encrypt. No telemetry, no phone-home, ever.
 #
-# Configuration (env vars; all optional):
+# Configuration (env vars; all optional). Pass them to the shell that runs this
+# script, after sudo:  curl -fsSL https://get.tagwerke.com | sudo TAGWERKE_DOMAIN=tw.example.com sh
+# (a variable in front of curl reaches curl, not this script)
 #   TAGWERKE_DOMAIN=tw.example.com   serve https://tw.example.com via Caddy
 #   TAGWERKE_SSLIP=1                 no domain? real TLS at <ip>.sslip.io
 #   TAGWERKE_DIR=/opt/tagwerke       install directory
@@ -42,7 +44,7 @@
 set -eu
 
 # ---- release constants (rewritten per release by the tag) ------------------
-DEFAULT_VERSION="0.1.0"
+DEFAULT_VERSION="0.2.0"
 
 # Was TAGWERKE_VERSION explicitly given? (matters on re-runs: an explicit value
 # updates a pinned install; an implicit default never downgrades/upgrades one)
@@ -145,7 +147,27 @@ fi
 
 # ---- preflight ---------------------------------------------------------------
 [ "$(uname -s)" = "Linux" ] || die "this installer targets Linux servers. On other systems, follow the manual guide: docs/self-hosting.md"
-[ "$(id -u)" = "0" ] || die "must run as root. Re-run as:  curl -fsSL https://get.tagwerke.com | sudo sh"
+# Not root: say how to re-run, carrying over the settings given this time, after
+# sudo (where they reach the script). Bare `| sudo sh` would silently drop them.
+if [ "$(id -u)" != "0" ]; then
+  RERUN_VARS=""
+  add_rerun_var() { # add_rerun_var NAME VALUE — single-quoted unless it is plain
+    case "$2" in
+      *[!A-Za-z0-9._/:@-]*|"") v="'$(printf '%s' "$2" | sed "s/'/'\\\\''/g")'" ;;
+      *) v="$2" ;;
+    esac
+    RERUN_VARS="${RERUN_VARS}$1=$v "
+  }
+  [ -n "$VERSION_EXPLICIT" ] && add_rerun_var TAGWERKE_VERSION "$TAGWERKE_VERSION"
+  [ "$TAGWERKE_DIR" != "/opt/tagwerke" ] && add_rerun_var TAGWERKE_DIR "$TAGWERKE_DIR"
+  [ "$TAGWERKE_PORT" != "5174" ] && add_rerun_var TAGWERKE_PORT "$TAGWERKE_PORT"
+  [ -n "$TAGWERKE_DOMAIN" ] && add_rerun_var TAGWERKE_DOMAIN "$TAGWERKE_DOMAIN"
+  [ -n "$TAGWERKE_SSLIP" ] && add_rerun_var TAGWERKE_SSLIP "$TAGWERKE_SSLIP"
+  [ -n "$TAGWERKE_ORG_NAME" ] && add_rerun_var TAGWERKE_ORG_NAME "$TAGWERKE_ORG_NAME"
+  [ -n "$TAGWERKE_BACKUP_KEY" ] && add_rerun_var TAGWERKE_BACKUP_KEY "$TAGWERKE_BACKUP_KEY"
+  [ -n "$TAGWERKE_NO_PROMPT" ] && add_rerun_var TAGWERKE_NO_PROMPT "$TAGWERKE_NO_PROMPT"
+  die "must run as root. Re-run as:  curl -fsSL https://get.tagwerke.com | sudo ${RERUN_VARS}sh"
+fi
 have curl || die "curl is required (apt-get install -y curl) — it fetched this script, so this should not happen"
 
 # ---- docker ------------------------------------------------------------------
@@ -339,7 +361,7 @@ say ""
 if [ "$MODE" = "http" ]; then
   say "  ! HTTP mode: fine for evaluation; traffic (incl. the session cookie)"
   say "    is unencrypted. For production, point a domain at this server and:"
-  say "      TAGWERKE_DOMAIN=tw.example.com  curl -fsSL https://get.tagwerke.com | sudo sh"
+  say "      curl -fsSL https://get.tagwerke.com | sudo TAGWERKE_DOMAIN=tw.example.com sh"
 fi
 say "  - Email is not configured: password reset stays off until you set"
 say "    SMTP_* in ${TAGWERKE_DIR}/.env (login/invites need no email)."

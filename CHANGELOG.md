@@ -8,218 +8,236 @@ automatically on boot — always take a backup before upgrading.
 
 ## [Unreleased]
 
-### Changed
+## [0.2.0] — 2026-12-11
 
-- **Field keys** — a new custom field can no longer take a key that search reads as a built-in
-  qualifier (`board`, `status`, `is`, `assignee`, `sprint`, `due`, `created`, `updated`, `priority`,
-  `parent`, `under`, `has`, `no`, `in`, `sort`). A label that would produce one gets `_field` appended
-  ("Status" → `status_field`); an explicit one is refused. Existing fields keep their keys; the catalog
-  marks such a field `searchable: false`.
-- **Task change feed** — `GET /api/state/changes` applies the token's board reach in the query, so a
-  token that reaches few boards gets full pages instead of short or empty ones.
+Second public release, and a big one: everything since 0.1.0 in July. Tagwerke is now
+multi-user in real time; a board is a **Table** of tasks plus **Notes** that mention them;
+tasks nest, carry comments, sprints, per-board states and custom fields; and scripts and AI
+agents can work your boards through scoped tokens. Files, AI commitment extraction and board
+secrets arrive as opt-in features that stay off until you configure them.
 
-- **Boards page** — spaces are now a row of pills (All, then each space with its board count); pick
-  several to see their boards together, or none for all. Boards are ordered by when they last changed,
-  newest first, and notes edits and renames count (migration `0043` adds `tabs.updated_at`; existing
-  boards start from their newest task). The search box is the board's own, with a filter button that
-  opens Status, Assignee and Priority; the old priority, has-date and due-soon pills, the mobile
-  filter sheet and the grouped-by-space view are gone, and the strip now shows on phones too.
+### Upgrading from 0.1.0
+
+- **Take a backup first** (the built-in daily backup, or `scripts/backup.sh`). Migrations `0019`
+  through `0045` apply automatically on boot and are forward-only; going back to 0.1.0 means
+  restoring that backup.
+- **Upgrade by re-running the installer with the new version**, rather than only editing
+  `TAGWERKE_VERSION`:
+
+  ```bash
+  curl -fsSL https://get.tagwerke.com | sudo TAGWERKE_VERSION=0.2.0 sh
+  ```
+
+  This keeps your `.env`, secrets and data, and fetches the 0.2.0 compose bundle. The 0.1.0
+  bundle doesn't pass the new settings (push keys, file storage, AI, vault key, SES) into the
+  container, so with the old bundle those features can't be turned on. The installer also
+  generates the web-push keys if you don't have them yet.
+- **On first boot, existing data is converted in place:** every task gets a sibling order
+  (`rank`), and every board document becomes Notes, with each task it held turned into a
+  mention of that task (see *Changed*). Both steps are idempotent; later boots do nothing.
+- **Things that are gone:** the time-block Planner, the Kanban view, the review-before-Done gate
+  and the Reviewer field (see *Removed*). Time-block rows stay in the database but are no longer
+  shown; Reviewer values are dropped.
+- **New optional settings** (all off when unset, see `install/compose.app.yml`):
+  `S3_*` for Files, `AI_ENDPOINT`/`AI_MODEL`/`AI_API_KEY` for commitment extraction,
+  `VAULT_KEY` for board secrets, `AWS_SES_REGION` as an alternative to SMTP, and `APP_BIND` to
+  publish the port on one address only.
+- **Check `TRUST_PROXY` if your proxy is unusual.** The client address is now taken from
+  `X-Forwarded-For` only when the request comes through a trusted proxy (see *Security*). The
+  default trusts proxies on private networks, so the bundled Caddy setup and Traefik/Dokploy work
+  unchanged, and the installer's plain-HTTP mode sets `false`. A proxy on another host must be
+  listed (`TRUST_PROXY=203.0.113.10`). An invalid value stops the server at boot.
 
 ### Added
 
-- **Hide filters on a board** — every filter (status, sprint, assignee, priority, and due date or a
-  custom field from the table) can now hide its values instead of showing only them; flip it with the
-  Only / Hide switch in the filter menu, the toggle before the status pills, or the "is / is not" on a
-  filter's chip. Alt+click a status pill hides it. In the search, `-word` hides tasks that mention it.
-- **Filter from the table** — right-click a value (a sprint, an assignee, a status, a field's value…)
-  and choose *Show only* or *Hide*, or clear that column's filter. Filters the filter menu has no
-  picker for show as chips in the bar, each removable in place.
-- **Boards remember how you left them** — the view (Table, Notes, Files), which sub-task lists are
-  folded, and the search text now survive going to a task, another board or the calendar and back.
-  The view and folds are kept per board in the browser; the search for the browser tab.
-- **Session journal convention** (`docs/claude-code/journal/`) — a documented way to use one board as an
-  agent's durable memory across machines and sessions, so work started on one machine can be continued
-  from another. Four states (Handoff, In session, Absorbed, Stale), sprint rollups to bound how much an
-  agent reads, a CLAUDE.md read contract, and an installable `tagwerke-handoff` skill that writes one
-  record per coding session. Documentation only: no API, schema or behaviour change.
+**Working together**
 
-- **Task search for agents** — `GET /api/tasks?q=…` searches every board the caller reaches with a
-  GitHub-style query: `board:"Leads Bristol" is:active assignee:me sprint:current`, `is:overdue sort:due`,
-  `under:<id>`, custom fields by key (`fit:>=7`, `website:*`), words in titles and descriptions (and
-  comments with `in:comments`). Every state is searched unless the query names one, and the answer
-  says so. Answers are compact (`view=full` for more), 25 per page with a stable cursor, with totals
-  counted up to 1,000 (`totalCapped` past that); they repeat back how the query was read, and say what
-  to change when a name or task id is unknown or ambiguous. `count=status` (or `assignee`, `sprint`,
-  `board`, `priority`) answers exact totals instead.
-  `GET /api/tasks/{id}` returns one task with its ancestors, sub-tasks and latest live comments, and
-  `GET /api/catalog` lists the boards, sprints, states, fields and members, without tasks or Notes.
-  Board tokens get the same search on their board at `/api/agent/tasks`, and `/api/agent/board` now
-  says when it cut its list at 500 tasks. The Claude Code skill searches instead of downloading
-  `/api/state`. Migration `0044` enables `pg_trgm` and adds the search indexes.
+- **Keystroke-level co-editing (Yjs CRDT)**: two people edit the same board's Notes at once with
+  character-level merge and live cursors; no locks, no last-write-wins loss.
+- **Live updates**: task changes, comments and **board-membership changes** (add, remove, role)
+  reach everyone on the board without a refresh.
+- **Comments on tasks**: a thread on every task, shown with the task's history as one Activity
+  timeline (changes and comments in order). Comments are rows, not document text, so they
+  survive any edit to the board.
+- **Notifications**: a live in-app bell, and **web push** to your phone or desktop when you're
+  away (assigned to you, a comment or an @mention, added to a board). Opt-in per device. A notification opens
+  the task, and for a comment, scrolls to it.
+- **Calendar**: a `/calendar` page with day and week grids; drag to move, drag an edge to
+  resize, drag across days, an inline event editor, and meeting RSVP.
 
-- **Custom fields** — each board can define up to 20 fields of its own (Board settings → Fields): a
-  link, email, phone, number or short text. They show on every task's page, links and emails as
-  something you can click, and a field can be renamed, hidden, reordered or deleted (its values stay
-  in each task's history). A field's type is fixed when it's made. Edits change one field at a time,
-  so two people filling in different fields of the same task both land. History records each change
-  under the field's name at the time, and a task restored to an earlier point gets its field values
-  back. Moving a task keeps the values the new board has a matching field for and says how many it
-  dropped. API writers use `fields` on task writes and read `fieldsByBoard` from `/api/state`; agents
-  can read every field but write only text and number fields.
-- **Table columns** — each board picks which columns its table shows and in what order (Board settings →
-  Table), the same for everyone on the board; Status, Assignee, Due, Priority, Sprint and Parent can each be
-  hidden, and any custom field can be shown as a column and sorted by. Board admins can also add a column
-  straight from the table: the + at the end of the header asks for a name and a type and makes it a new
-  field. A field column's header lets admins rename the field, hide the column, or delete the field.
-  Migration `0042` gives every existing board the columns it shows today.
-- **Create-only task writes** — `POST /api/tasks` creates a task, or does nothing if the id already
-  exists, for importers and other scripts that may send the same task twice: a task someone has since
-  worked on, trashed or set to a "do not contact" state is never overwritten or brought back.
-- **Board templates** — a new board created through the API can bring its own states and fields
-  (`POST /api/tabs` with `states` and `fields`), checked whole before anything is created.
-- **Delete forever** — board admins can delete a task from the Trash for good, with its trashed
-  sub-tasks, comments and the notifications that quote it, for when someone asks to be erased. Its
-  history keeps that it happened and which fields changed, but not the title or any value. Files
-  attached to it stay on the board and are listed so they can be deleted too.
-- **Per-board task states** — each board can name, color, order, describe and hide its own task
-  states (Board settings → Task states; admins edit, everyone can read what each one means). Every state
-  picks a category — Not started, In progress, Waiting, Done or Closed — and the app goes by the
-  category, not the name: the checkmark, the overdue flag, sprint carry-over and the sub-task bar
-  all work the same on a board whose done state is called "Won". A board always keeps at least one
-  Not started and one Done state. Deleting a state that tasks use moves them to a state you pick
-  (Trash included), or you can hide it instead. Moving a task to a board that lacks some of its
-  states asks where they go. History shows each status under the name it had at the time. Agents
-  and API tokens read a board's states from `statesByBoard` in `/api/state` (and `states` on the
-  agent board read); an unknown status is refused with the valid list.
-- **API tokens** — personal access tokens (Security) let your own scripts and agents act as you on
-  the boards you tick, with separate permissions for tasks, comments and boards; board admins can
-  also mint a token for a project's agent (Board settings → People → Agents) that reads the board and can comment
-  and create or edit tasks. Tokens are shown once, expire (30/90/365 days), can be revoked any time,
-  and never reach secrets, members, board settings or account security. See `docs/access-tokens.md`.
-- **Board filters and search** — the board's Sprint, Assignee, Status and Priority filters are multi-select, with
-  a search box at the right (matches titles, Esc clears) and a Clear filters button. Your sprint and
-  assignee choices are remembered per board. When a sub-task matches but its parent doesn't, the
-  parent stays in the outline, dimmed, so the nesting still reads.
-- **Group from the table headers** — click Status, Assignee or Sprint to group by it (A→Z, then
-  Z→A, then back to the outline); one column at a time. This replaces the Group dropdown and the
-  "Top level only" toggle, and the group label rows are gone. The Kanban stays grouped by Status.
-- **New tasks start where the filters are** — the add line presets the sprint and assignee you're
-  filtered to, and is hidden when several are selected.
+**Boards and tasks**
 
-- **Point-in-time restore for a task** — every row in a task's History drawer is now a point you
-  can put the task back to. Its title, status, assignee, due date and priority are
-  reconstructed from the audit trail and rewritten; where the task sits on the board is left
-  alone. Values today's board would refuse (an assignee who has since left) are kept as they are
-  and reported rather than forced, and the restore is itself recorded — so it can be walked back
-  from the same list.
+- **Sub-tasks**: tasks nest (by drag, or Alt+→ / Alt+← in the table), carry a progress strip,
+  and completing a parent with open sub-tasks offers to close them too. Sub-tasks always live
+  on their parent's board.
+- **A page for every task** (`/b/:board/task/:id`): fields, description, sub-tasks and activity
+  in one place, with a real back button.
+- **Sprints**: weekly sprints per board, created and rolled over automatically; unfinished tasks
+  carry into the next one, and a Backlog holds the rest.
+- **Per-board task states**: each board can name, color, order, describe and hide its own
+  states (Board settings → Task states). Every state picks a category (Not started, In
+  progress, Waiting, Done or Closed) and the app goes by the category, not the name: the
+  checkmark, the overdue flag, sprint carry-over and the sub-task bar all work the same on a
+  board whose done state is called "Won". Deleting a state that tasks use moves them to one you
+  pick, or you can hide it instead. Moving a task to a board that lacks some of its states asks
+  where they go.
+- **Custom fields**: up to 20 per board (Board settings → Fields): a link, email, phone, number
+  or short text, clickable where it makes sense. Fields can be renamed, hidden, reordered or
+  deleted (values stay in each task's history). History records each change under the field's
+  name at the time.
+- **Table columns**: each board picks which columns its table shows and in what order, the same
+  for everyone; any custom field can be a column and sorted by. Admins can add a column straight
+  from the table header.
+- **Quick-add line**: type a task anywhere in the table, with the same `/due`, `/p1`, `@name`
+  commands as before. New tasks start in the sprint and assignee you're filtered to.
+- **Work the table from the keyboard**: arrows move between cells, Enter or typing edits, Escape
+  reverts, Alt+↑ / Alt+↓ reorders among siblings.
+- **Move tasks**: to another board by command (the sub-tree travels with it, and assignments the
+  destination can't hold are cleared and reported), or around a board by drag, including with a
+  finger.
+- **Search and filters**: the board's search covers titles and descriptions (matching words
+  shown under the title); Status, Sprint, Assignee, Priority and custom-field filters are
+  multi-select, and every filter can **hide** values instead of showing only them (Only / Hide
+  switch, Alt+click a status pill, `-word` in the search). Right-click a value in the table to
+  show only it or hide it. Click a Status, Assignee or Sprint header to group by it.
+- **Boards remember how you left them**: the view, folded sub-task lists and the search text
+  survive going to a task, another board or the calendar and back.
+- **Make a task from a note**: select words in Notes, press *Make a task*, and the words become
+  a task with a link left in their place.
+- **Point-in-time restore for a task**: every row in a task's history is a point you can put the
+  task back to (title, status, assignee, due date, priority, custom fields). The restore is
+  itself recorded, so it can be walked back.
+- **Delete forever**: board admins can delete a task from the Trash for good, with its sub-tasks,
+  comments and the notifications that quote it, for when someone asks to be erased. History
+  keeps that it happened, but not the title or any value.
+- **CSV import**: create a new board from a CSV export, including a parent column that names
+  parents by title, so a hierarchy comes across.
+- **Tabs for open boards**: every board you open gets a tab (closable, reorderable by drag, kept
+  across a refresh); Settings → Layout picks whether tabs or the header go on top.
+- **Board wallpapers**: a personal color or pattern per board, only for you.
 
-### Fixed
+**Files, AI and secrets (opt-in)**
 
-- **Task page breadcrumbs** end on the task you are viewing, so the crumb before it is its parent —
-  the parent used to be last, which made the board crumb look like one step back when it was two.
-  A sub-task's inline "Parent ›" crumb now opens the parent task rather than just its board.
+- **Files**: attach documents to a board or a task. Bytes go to any S3-compatible store (MinIO,
+  Garage, Cloudflare R2, S3), never Postgres; per-file and per-board limits; downloads are
+  always served as attachments with a sniffed type. Off until `S3_*` is set.
+- **Commitment extraction**: for an uploaded contract, an AI pass proposes the commitments in
+  it, each with a quote that the server checks word for word against the document before
+  showing it. Nothing becomes a task until a person accepts it. Works with any
+  OpenAI-compatible endpoint, including a local one (Ollama, llama.cpp, vLLM), so nothing has
+  to leave your network. Off until `AI_ENDPOINT` and `AI_MODEL` are set.
+- **Board secrets**: an admin-only vault per board, encrypted with `VAULT_KEY` (AES-256-GCM),
+  behind a fresh step-up and an optional IP allowlist, plus **one-time secret links** that are
+  encrypted in the browser and burn on first read. Values never reach the audit log, the
+  offline cache or the API. Off until `VAULT_KEY` is set; rotate with `VAULT_KEY_PREVIOUS`.
 
-### Security
+**API and agents**
 
-- **Adding a passkey needs a fresh sign-in** (the ten-minute step-up), and the account's owner is
-  emailed whenever one is added. Before, any signed-in session could add one, and a passkey
-  outlives sessions — so a borrowed or stolen session could leave a lasting way in. An account that
-  signs in only through SSO (no password, two-factor or passkey) gets the step-up from the SSO
-  login itself, so it can still add its first passkey.
-- **A password reset removes every passkey**, along with every session, so it really does close
-  every way in. The reset screen says so when it happens.
-- **Passkey challenges are single-use and expire on the server.** They used to live only in a
-  signed cookie, which the server could neither expire nor spend; with synced passkeys (whose
-  signature counter is always 0) a captured sign-in could be replayed. Each challenge is now also
-  bound to its purpose (sign-in, adding a passkey, step-up) and user.
-- **Passkeys must verify the user** (biometric or PIN) to sign in, to add one, and to step up.
-  A security key without a PIN, accepted on a single touch before, now asks the browser to set
-  a PIN. Phones and laptops already verify, so nothing changes there.
+- **API tokens**: personal access tokens (Settings → Security) let your own scripts and agents
+  act as you on the boards you tick, with separate permissions for tasks, comments and boards.
+  Board admins can mint a board token for a project's agent (Board settings → People →
+  Agents). Tokens are shown once, expire (30/90/365 days), can be revoked, and never reach
+  secrets, members, board settings or account security. Anything done with a token shows the
+  token's name next to the person. See `docs/access-tokens.md`.
+- **Task search API**: `GET /api/tasks?q=…` searches every board you reach with a GitHub-style
+  query (`board:"Leads" is:active assignee:me sprint:current`, `is:overdue sort:due`,
+  `fit:>=7`), with stable paging and `count=status` totals. `GET /api/tasks/{id}` returns one
+  task with its ancestors, sub-tasks and comments; `GET /api/catalog` lists boards, sprints,
+  states, fields and members.
+- **Writes for importers and agents**: `POST /api/tasks` creates a task or does nothing if the
+  id exists (never overwrites work someone has done); `POST /api/tabs` can bring its own
+  states and fields as a template.
+- **Catch-up feeds**: tokens can read the notification feed and a task change feed with
+  cursors, and read Notes as Markdown.
+- **Claude Code skill**: served by your own instance, so an agent can search, update and comment
+  on your boards with a token. `docs/claude-code/` also documents a session-journal convention
+  for using a board as an agent's memory across machines.
+
+**Operations**
+
+- **`APP_BIND`**: publish the app's port on one address (e.g. `127.0.0.1` behind a reverse
+  proxy) instead of every interface. Defaults to `0.0.0.0`, so nothing changes unless you set it.
+- **Email over the SES API**: set `AWS_SES_REGION` to send with a send-only AWS key instead of
+  SMTP credentials. The server reports mail health at boot, and `npm run mail:test` checks it.
+
+### Changed
+
+- **A board's document is now Notes, and tasks live in the Table.** Tasks are first-class rows,
+  and Notes can *mention* a task (showing its live title and linking to it) but no longer
+  contains one; deleting a mention deletes a link, not a task. Existing documents are converted
+  on first boot: each task list becomes a run of mentions, so no note loses its context. The
+  `- ` gesture that turned a line into a task is gone; use the quick-add line or *Make a task*.
+- **A board has three views: Table, Notes and Files** (plus Secrets for admins).
+- **Board settings, in one place**: everything about a board that isn't its work lives in one
+  modal (General, People, Permissions, Task states, Sprints, Fields, Table, History, Trash,
+  Danger zone), each section with its own URL. The right-hand board panel is gone, so the table
+  gets the full width.
+- **Boards page**: spaces are a row of pills (pick several, or none for all), boards are ordered
+  by when they last changed, and the board search has a filter menu.
+- **Spaces moved into app Settings**, alongside Layout and Security. The sidebar agenda is gone;
+  the calendar has its own tab.
+- **Edits wait two seconds to settle before saving**, so a typed field no longer writes a change
+  and an audit row at every pause. Leaving the page still saves at once.
+- **Only a comment's author can delete it.**
+- **Migration `0039`** gives every existing board the six default states (Todo, In progress,
+  Blocked, In review, Done, Cancelled, matching what tasks already store, so no task changes) and
+  drops the unused `tasks.done` column.
 
 ### Removed
 
-- **The board's Events tab** and the board location field it held. Use the Calendar for events.
-- **"Require review before Done"** — the board setting, the approval gate and the "Task approved"
-  notification are gone. `in_review` is now an ordinary status that nothing gates on. Old approval
-  stamps stay in the database but are no longer shown or written.
-- **Reviewer** — the field, its picker, the "review requested" notification and the reviewer's copy of
-  new-comment notifications are gone. Assign the task to whoever should look. Existing reviewer
-  values are dropped by the migration; past history entries that mention one still read as before.
-
-### Changed
-
-- **The board toolbar is built around search.** The search box now searches task descriptions as well as
-  titles; a row found by its description shows the matching words under its title. The button at the
-  search box's right edge opens the Sprint, Assignee and Priority filters, and shows how many of them are
-  on. Status is a row of pills next to the search, one per state with a count. The table's rows now run
-  the full width of the board.
-- **Board settings, in one place** — the panel on the right of every board is gone, and the table
-  gets its full width. Everything about a board that isn't its work now lives in one Board settings
-  modal, grouped as Board (General, People, Permissions), Work (Task states, Sprints), Records
-  (History, Trash) and Admin (Secrets access, Danger zone). Every way in opens it at the right
-  section: Share and the live avatars open People; the ⋯ next to the star opens settings, History,
-  Trash, or Leave/Delete; the Status, Sprint and Assignee lists, in the toolbar filters and in the
-  table cells, end in "Edit states…", "Manage sprints…" and "Invite someone…"; and search (Ctrl+K)
-  finds settings by the words people use ("trash", "bin", "invite", "workflow"). Each section has its
-  own URL (`/b/:id/settings/people`); the old `/b/:id/sprints` still lands on Sprints. A board can
-  now be deleted from inside it (Danger zone, admins), not only from its card on the grid. People
-  shows when each member last edited or opened the board, and the board's API tokens appear there
-  as its Agents. The current sprint is tagged "current" instead of starred. Help (?) is in the top
-  bar on every page. Pressing Escape in search or help no longer also leaves the board.
-- **Migration `0039`** gives every existing board the six default states (Todo, In progress,
-  Blocked, In review, Done, Cancelled — the keys tasks already store, so no task changes) and drops
-  the unused `tasks.done` column. Take a backup before upgrading.
-- **Only a comment's author can delete it.** Board admins can no longer remove other people's
-  comments.
+- **The time-block Planner.** The calendar replaces it as the time view. Existing time-block rows
+  are left in the database.
+- **The Kanban view**, and the separate List, board Calendar and Sprints views. Group the table by
+  Status for a per-status view; sprints are managed in Board settings.
+- **"Require review before Done"**: the setting, the approval gate and the "Task approved"
+  notification. `in_review` is now an ordinary status.
+- **The Reviewer field**, its notification and its picker. Assign the task to whoever should look.
+  Existing values are dropped; past history entries still read as before.
+- **The board's Events tab** and its location field. Use the Calendar for events.
 
 ### Fixed
 
-- **Restoring from Trash brings the title back.** A task whose text was empty when it was deleted
-  used to return as a blank line, even though the Trash listed it under its old name. Restore now
-  recovers the last non-empty title (from the retained title, else the audit trail) for the whole
-  restored subtree, and publishes the restored rows to everyone on the board instead of leaving
-  peers with an empty placeholder until their next resync.
+- **A password reset that said "a link is on its way" when no mail could be sent** (half-configured
+  SMTP). It now refuses honestly while mail isn't configured, and a failed send is logged and
+  audited.
+- **Restoring from Trash brings the title back**, instead of returning a blank task.
+- New boards could lose their first text on refresh because of a race joining the document.
+- `npm run list-users` had been broken since migration `0003`.
+- **The documented install variants (HTTPS with a domain, sslip.io, backup key) never reached the
+  installer**: written as `TAGWERKE_DOMAIN=… curl … | sudo sh`, the variable went to `curl`, so the
+  install silently came up on plain HTTP. The docs and the installer's own hint now put it after
+  `sudo`: `curl -fsSL https://get.tagwerke.com | sudo TAGWERKE_DOMAIN=tw.example.com sh`.
+  Run without root, the installer's re-run hint now repeats the settings you gave instead of
+  dropping them.
 
-## [0.2.0] — 2026-07-20
+### Security
 
-Second public release. The headline is **collaboration**: Tagwerke is now real-time and
-no longer reads as a single-player tool. Database migrations (through `0024`) apply
-automatically on boot — **take a backup before upgrading** (the built-in daily backup or
-`scripts/backup.sh`).
-
-### Added
-
-- **Keystroke-level co-editing (Yjs CRDT)** — two people edit the same board's text at
-  once with character-granular merge and live cursors; no locks, no last-write-wins loss.
-  One authoritative `Y.Doc` per board over the app WebSocket; `docJSON` is now a derived
-  snapshot.
-- **Live updates** — task/entity changes and **board-membership changes** (add/remove/role)
-  fan out over the socket, so peers and the affected user's sidebar update without a refresh.
-- **Notifications** — presence-routed: a live in-app bell when you're connected, and **web
-  push** to your phone/desktop when you're away (task assigned, review requested, approved,
-  added to a board). Opt-in per device; in-app is always on. The `get.sh` installer
-  auto-generates the required VAPID keypair.
-- **Calendar** — a `/calendar` route with a day/week grid: drag to move, drag-edge to
-  resize, cross-day drag, an inline event editor, a sidebar agenda, and meeting RSVP.
-
-### Changed
-
-- **Tasks are now first-class entities** — the database row is the single source of truth
-  for a task's text, status, and existence; the board document holds prose plus id-only
-  references, and the server reconciles the two on every change. This structurally removes
-  a class of bugs where a restored or dropped task failed to reappear on the board.
-- **The time-block Planner was retired**, replaced by the calendar as the time-oriented view.
-
-### Fixed
-
-- New-board text/tasks could be lost on the first refresh due to a membership race on the
-  document-join; the client now retries a rejected join, and first-session state persists
-  durably.
+- **Clients can no longer choose their own IP address.** The server trusted `X-Forwarded-For` from
+  anyone, so a client could claim any address, which defeated the board-secrets IP allowlist, the
+  secret-link "opened elsewhere" warning and every per-IP rate limit, including sign-in's.
+  `TRUST_PROXY` now decides which hops are believed (see *Upgrading*).
+- **Two-factor codes work once.** A TOTP code used to sign in, step up or turn off 2FA can't be
+  replayed (migration `0045`), a backup code can't be spent twice by racing two requests, and a
+  wrong password no longer burns your current code.
+- **The step-up limit counts per user** (10 per 15 minutes), so a stolen session can't spread its
+  guesses across addresses. Passkey step-ups require a PIN or biometric.
+- **Security headers**: the app now sends a full Content-Security-Policy, `nosniff`,
+  frame-ancestors and (in production) HSTS. It sent none before.
+- **Adding a passkey needs a fresh sign-in**, and the account's owner is emailed when one is
+  added. SSO-only accounts get the step-up from the SSO login.
+- **A password reset removes every passkey**, along with every session.
+- **Passkey challenges are single-use, expire on the server**, and are bound to their purpose and
+  user, closing a replay with synced passkeys.
+- **Passkeys must verify the user** (biometric or PIN). A security key without a PIN now asks the
+  browser to set one.
 
 ### Known limitations
 
-- No comments on tasks yet, and no importers (CSV/Jira) — both are planned next.
-- No SAML, no SCIM, no public API tokens/webhooks.
+- **Uploaded files are not in the automatic backup**, which covers the database only. Back up your
+  S3 bucket separately.
+- No SAML, no SCIM, no webhooks.
+- Import is CSV only (no Jira or other tools yet).
+- Spaces are personal ways to group boards; they aren't shared yet.
 - Audit retention pruning is still a manual command (schedule it via cron).
 
 ## [0.1.0] — 2026-07-07 (first public release)
