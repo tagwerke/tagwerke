@@ -1,0 +1,10 @@
+// tagwerke.com: a static page served by a Cloudflare Worker (static assets only,
+// no Worker script). Workers Builds deploys it with root directory `site`.
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "tagwerke-site",
+  "compatibility_date": "2026-12-11",
+  "assets": {
+    "directory": "./public"
+  }
+}

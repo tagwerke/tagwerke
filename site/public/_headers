@@ -1,0 +1,7 @@
+# Cloudflare Pages response headers. The site is one static page with no
+# scripts and nothing loaded from other hosts, so the policy can be this tight.
+/*
+  Content-Security-Policy: default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()

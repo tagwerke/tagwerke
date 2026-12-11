@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tagwerke</title>
+<meta name="description" content="Tagwerke is a self-hosted task board you type into: slash commands and @mentions turn a line into a task, in a table your team edits together, live. Install it on your own server with one command.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#f6f4ee,#15130f);--paper:light-dark(#fbfaf6,#1c1a16);--elev:light-dark(#fff,#232017);
+  --ink:light-dark(#1b1814,#f0ebde);--soft:light-dark(#5b5246,#b8ac96);--mute:light-dark(#857b6b,#8d8270);
+  --line:light-dark(rgba(27,24,20,.12),rgba(240,235,222,.12));
+  --pop:#ff6a3d;--pop2:#f7c948;--band:#1b1814;--bandink:#f0ebde;
+  --serif:'Iowan Old Style','Apple Garamond',Palatino,Cambria,Georgia,serif;
+  --sans:-apple-system,Inter,system-ui,'Segoe UI',Roboto,sans-serif;
+  --mono:ui-monospace,'JetBrains Mono',Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);overflow-x:clip}
+a{color:inherit;text-underline-offset:3px}
+a:focus-visible{outline:2px solid var(--pop);outline-offset:3px;border-radius:4px}
+.band{padding-block:clamp(28px,4vw,64px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin-inline:auto}
+code,pre{font-family:var(--mono)}
+
+/* nav */
+nav .wrap{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+nav{padding-block:18px}
+.brand{display:flex;align-items:center;gap:10px;font:600 20px/1 var(--serif);text-decoration:none}
+.brand svg{width:30px;height:30px}
+nav .links{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+nav .links a{padding:10px 12px;border-radius:8px;text-decoration:none;color:var(--soft)}
+nav .links a:hover{color:var(--ink);background:var(--line)}
+
+/* hero */
+.hero .wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(28px,5vw,72px);align-items:center}
+.hero{padding-top:clamp(12px,3vw,40px)}
+h1{font:600 clamp(36px,5vw,52px)/1.05 var(--serif);margin:0 0 20px;letter-spacing:-.01em}
+.lede{font-size:17px;color:var(--soft);max-width:34em;margin:0 0 28px}
+.lede code{color:var(--ink);background:var(--line);padding:1px 6px;border-radius:5px;font-size:15px}
+.cta{display:flex;gap:12px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;border-radius:10px;font-weight:600;text-decoration:none}
+.btn.main{background:var(--ink);color:var(--bg)}
+.btn.alt{border:1px solid var(--line);background:var(--paper)}
+.btn:hover{filter:brightness(1.08)}
+.ver{margin-top:18px;font-size:14px;color:var(--mute)}
+
+/* product picture */
+.shot{position:relative}
+.shot::before{content:"";position:absolute;inset:8% -6% -8% 14%;background:var(--pop);border-radius:28px;transform:rotate(-4deg)}
+.shot::after{content:"";position:absolute;width:34%;aspect-ratio:1;left:-5%;top:-7%;background:var(--pop2);border-radius:50%}
+.win{position:relative;z-index:1;background:var(--elev);border:1px solid var(--line);border-radius:14px;box-shadow:0 24px 48px -20px rgba(27,24,20,.45);overflow:hidden;font-size:14px}
+.tabs{display:flex;gap:4px;padding:10px 12px 0;background:var(--paper);border-bottom:1px solid var(--line);overflow:hidden}
+.tabs span{padding:8px 12px;border-radius:8px 8px 0 0;color:var(--mute);white-space:nowrap}
+.tabs .on{background:var(--elev);color:var(--ink);font-weight:600;border:1px solid var(--line);border-bottom-color:var(--elev);margin-bottom:-1px}
+.who{margin-left:auto;display:flex;align-items:center;padding-bottom:6px}
+.who i{width:24px;height:24px;border-radius:50%;border:2px solid var(--paper);margin-left:-6px;font:600 11px/20px var(--sans);text-align:center;color:#1b1814;font-style:normal}
+.add{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px;padding:10px 12px;border:1.5px solid var(--pop);border-radius:10px}
+.add b{color:var(--pop);font-size:18px;line-height:1}
+.tok{padding:1px 7px;border-radius:6px;font:13px/1.6 var(--mono);background:rgba(255,106,61,.14);color:light-dark(#b8431c,#ff8a63)}
+.caret{width:2px;height:18px;background:var(--ink);animation:blink 1.1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.caret{animation:none}}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 70px 76px;border-top:1px solid var(--line)}
+.grid>div{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden}
+.grid .h{font-size:13px;color:var(--mute);padding-block:8px}
+.grid .t{white-space:normal}
+.sub{padding-left:34px!important}
+.sub::before{content:"";width:10px;height:10px;border-left:1.5px solid var(--mute);border-bottom:1.5px solid var(--mute);margin-top:-6px;flex:none}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.done .t span{color:var(--mute);text-decoration:line-through}
+.av{width:22px;height:22px;border-radius:50%;font:600 10px/22px var(--sans);text-align:center;color:#1b1814;flex:none}
+.due{color:var(--soft)}
+.late{color:light-dark(#b3321f,#f08a76)}
+.cap{position:relative;z-index:1;margin:14px 4px 0;font-size:13px;color:var(--mute)}
+
+/* install */
+.install{background:var(--band);color:var(--bandink)}
+.install .wrap{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:clamp(24px,5vw,72px)}
+h2{font:600 clamp(28px,3.4vw,38px)/1.1 var(--serif);margin:0 0 14px}
+.install p{color:#b8ac96;margin:0 0 12px;max-width:32em}
+.install a{color:var(--bandink)}
+pre{margin:0 0 10px;padding:16px 18px;border-radius:10px;background:#2a2620;color:#f0ebde;font-size:15px;line-height:1.5;overflow-x:auto;user-select:all}
+pre .p{color:var(--pop2);user-select:none}
+.note{font-size:14px;color:#b8ac96;margin:0 0 22px}
+.label{font-size:14px;color:#d9cfbd;margin:0 0 8px;font-weight:600}
+
+/* what */
+.what ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:clamp(20px,3vw,40px)}
+.what li{border-top:3px solid var(--ink);padding-top:14px}
+.what li:first-child{border-color:var(--pop)}
+.what h3{font:600 20px/1.2 var(--serif);margin:0 0 6px}
+.what p{margin:0;color:var(--soft)}
+
+/* links */
+.where{background:var(--paper);border-block:1px solid var(--line)}
+.where ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.where a{display:block;height:100%;padding:18px 20px;border:1px solid var(--line);border-radius:12px;background:var(--elev);text-decoration:none}
+.where a:hover{border-color:var(--ink)}
+.where strong{display:block;font-size:17px}
+.where span{color:var(--soft);font-size:15px;overflow-wrap:anywhere}
+
+/* footer */
+footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;font-size:14px;color:var(--soft)}
+footer .by{color:var(--ink);font-weight:600}
+footer .legal{margin-left:auto}
+
+@media(max-width:860px){
+  .hero .wrap,.install .wrap{grid-template-columns:minmax(0,1fr)}
+  .shot{margin-inline:6px}
+  footer .legal{margin-left:0}
+}
+@media(max-width:480px){.grid{grid-template-columns:minmax(0,1fr) 62px}.grid .d{display:none}}
+</style>
+</head>
+<body>
+
+<nav class="band" style="padding-block:18px">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Tagwerke home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><defs><clipPath id="lg"><rect width="32" height="32" rx="8" transform="rotate(-4 16 16)"/></clipPath></defs><g clip-path="url(#lg)" transform="rotate(-4 16 16)"><rect width="32" height="32" rx="8" fill="#1b1814"/><circle cx="11.2" cy="11.2" r="6" fill="#f7c948"/><circle cx="22.4" cy="20.8" r="10" fill="#ff6a3d"/></g></svg>
+      Tagwerke
+    </a>
+    <div class="links">
+      <a href="#install">Install</a>
+      <a href="https://github.com/tagwerke/tagwerke/blob/main/docs/self-hosting.md">Docs</a>
+      <a href="https://github.com/tagwerke/tagwerke">GitHub</a>
+    </div>
+  </div>
+</nav>
+
+<header class="band hero">
+  <div class="wrap">
+    <div>
+      <h1>Task boards you type into.</h1>
+      <p class="lede">Write <code>/due fri</code>, <code>@maya</code> or <code>/p1</code> and the line becomes a task, in a table your whole team edits at the same time. Notes sit beside the work and link to it. Tagwerke runs on your own server, installed with one command.</p>
+      <div class="cta">
+        <a class="btn main" href="#install">Install on your server</a>
+        <a class="btn alt" href="https://github.com/tagwerke/tagwerke">Source on GitHub</a>
+      </div>
+      <p class="ver">Latest release: <a href="https://github.com/tagwerke/tagwerke/blob/main/CHANGELOG.md">v0.2.0</a> · free to self-host</p>
+    </div>
+
+    <div class="shot">
+      <div class="win" role="img" aria-label="A Tagwerke board: a task being typed with /due, @ and /p1 commands above a table of tasks">
+        <div class="tabs">
+          <span>All boards</span><span>Calendar</span><span class="on">Launch plan</span>
+          <span class="who"><i style="background:#f7c948">MA</i><i style="background:#9fd3c7">JO</i><i style="background:#f4a988">AN</i></span>
+        </div>
+        <div class="add">
+          <b>+</b><span>Ship the pricing page</span>
+          <span class="tok">/due fri</span><span class="tok">@maya</span><span class="tok">/p1</span><span class="caret"></span>
+        </div>
+        <div class="grid">
+          <div class="h">Task</div><div class="h">Who</div><div class="h d">Due</div>
+
+          <div class="t"><span class="dot" style="background:#ea580c"></span><span>Draft the pricing page</span></div>
+          <div><span class="av" style="background:#f7c948">MA</span></div>
+          <div class="due d">Fri 18</div>
+
+          <div class="t sub"><span class="dot" style="background:#8a8478"></span><span>Write the FAQ</span></div>
+          <div><span class="av" style="background:#9fd3c7">JO</span></div>
+          <div class="due d">Wed 16</div>
+
+          <div class="t"><span class="dot" style="background:#b3321f"></span><span>Legal review of the terms</span></div>
+          <div><span class="av" style="background:#c7b8f0">RA</span></div>
+          <div class="due d late">Thu 10</div>
+
+          <div class="t done"><span class="dot" style="background:#2f7d4f"></span><span>Book the launch call</span></div>
+          <div><span class="av" style="background:#f4a988">AN</span></div>
+          <div class="due d">Mon 7</div>
+        </div>
+      </div>
+      <p class="cap">Example board.</p>
+    </div>
+  </div>
+</header>
+
+<section class="band install" id="install">
+  <div class="wrap">
+    <div>
+      <h2>Install it in five minutes</h2>
+      <p>On any Linux server, amd64 or arm64. The installer adds Docker if it's missing, starts Tagwerke and its database, and prints your address and first invite code.</p>
+      <p>Daily backups of the database are on from the start. Nothing is sent anywhere: no telemetry, no phone-home.</p>
+    </div>
+    <div>
+      <p class="label">Install</p>
+      <pre><span class="p">$ </span>curl -fsSL https://get.tagwerke.com | sudo sh</pre>
+      <p class="note">Rather read it first? <a href="https://github.com/tagwerke/tagwerke/blob/main/install/get.sh">Here's the script.</a></p>
+
+      <p class="label">With your own domain and automatic HTTPS</p>
+      <pre><span class="p">$ </span>curl -fsSL https://get.tagwerke.com | sudo TAGWERKE_DOMAIN=tasks.example.com sh</pre>
+      <p class="note">Settings go after <code>sudo</code>. All of them are in the <a href="https://github.com/tagwerke/tagwerke/blob/main/docs/self-hosting.md">self-hosting guide</a>.</p>
+
+      <p class="label">Check the image was built from this source</p>
+      <pre><span class="p">$ </span>gh attestation verify oci://ghcr.io/tagwerke/tagwerke:0.2.0 --owner tagwerke</pre>
+    </div>
+  </div>
+</section>
+
+<section class="band what">
+  <div class="wrap">
+    <ul>
+      <li><h3>Typed, not clicked</h3><p>Dates, people and priority go in the line you're already writing. Sub-tasks, sprints, custom fields and a table you can drive from the keyboard.</p></li>
+      <li><h3>Together, live</h3><p>Everyone edits the same board at once, with comments on every task and notifications on your phone when you're away.</p></li>
+      <li><h3>On your server</h3><p>Your data stays in your own Postgres. Sign in with SSO, passkeys or two-factor codes, with a full audit trail and a Trash you can restore from.</p></li>
+      <li><h3>Ready for agents</h3><p>Scoped API tokens and a task search API let your scripts and AI agents read and update boards, with every change shown under the token's name.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="band where">
+  <div class="wrap">
+    <ul>
+      <li><a href="https://github.com/tagwerke/tagwerke"><strong>Source code</strong><span>github.com/tagwerke/tagwerke</span></a></li>
+      <li><a href="https://github.com/tagwerke/tagwerke/pkgs/container/tagwerke"><strong>Container image</strong><span>ghcr.io/tagwerke/tagwerke</span></a></li>
+      <li><a href="https://github.com/tagwerke/tagwerke/blob/main/docs/self-hosting.md"><strong>Self-hosting guide</strong><span>Backups, upgrades, HTTPS, settings</span></a></li>
+      <li><a href="https://github.com/tagwerke/tagwerke/blob/main/CHANGELOG.md"><strong>What's new in 0.2.0</strong><span>The full changelog</span></a></li>
+    </ul>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap">
+    <span>Developed by <a class="by" href="https://orangeblack.com">ORANGEBLACK Corp.</a></span>
+    <span class="legal">© 2026 Kirill Knyazev · <a href="https://github.com/tagwerke/tagwerke/blob/main/LICENSE">Business Source License 1.1</a> · <a href="mailto:licensing@tagwerke.com">licensing@tagwerke.com</a></span>
+  </div>
+</footer>
+
+</body>
+</html>
