@@ -89,6 +89,10 @@ services:
       # Listed explicitly because compose passes ONLY the variables named here into the container.
       VAULT_KEY: ${VAULT_KEY:-}
       VAULT_KEY_PREVIOUS: ${VAULT_KEY_PREVIOUS:-}
+      # Which hops may set the client address via X-Forwarded-For (server/lib/trustProxy.ts).
+      # Empty = proxies on private networks only, right for Traefik/Dokploy or Caddy in front.
+      # Publishing the port straight to users with no proxy? Set TRUST_PROXY=false.
+      TRUST_PROXY: ${TRUST_PROXY:-}
       # Automatic daily backups (on by default; see docs/self-hosting.md).
       BACKUP_DISABLED: ${BACKUP_DISABLED:-}
       BACKUP_KEEP: ${BACKUP_KEEP:-14}

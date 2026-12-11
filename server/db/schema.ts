@@ -60,6 +60,10 @@ export const users = pgTable('users', {
   totpSecret: text('totp_secret'),
   totpEnabled: boolean('totp_enabled').notNull().default(false),
   backupCodes: jsonb('backup_codes'),
+  // The 30-second TOTP time step of the last code accepted (auth/secondFactor.ts). A code is only
+  // accepted for a LATER step, so one seen over a shoulder or in transit cannot be replayed within
+  // its ±1-step window. Null: no code accepted since this secret was enrolled.
+  totpLastStep: integer('totp_last_step'),
   // Account deactivation (suspend without deleting). A non-null timestamp blocks login and
   // invalidates sessions. The hook SCIM deprovisioning will set. See AUTH_IMPLEMENTATION_PLAN.md (Slice 7).
   deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),

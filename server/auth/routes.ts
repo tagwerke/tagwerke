@@ -20,7 +20,8 @@ import { requireAuth } from './guard.ts';
 import { authenticatePat, patFromHeader } from './pat.ts';
 import { instanceUrl, skillVersion } from '../lib/skill.ts';
 import { getOidc } from './oidc.ts';
-import { newSecret, otpauthURL, verifyTotp, newBackupCodes, hashCodes, consumeBackupCode } from '../lib/totp.ts';
+import { newSecret, otpauthURL, verifyTotp, newBackupCodes, hashCodes } from '../lib/totp.ts';
+import { redeemTotp, redeemBackupCode } from './secondFactor.ts';
 import QRCode from 'qrcode';
 
 const credentials = z.object({
@@ -166,9 +167,12 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       if (!code) {
         return reply.send({ totpRequired: true });
       }
-      const okTotp = verifyTotp(user.totpSecret, code);
-      const remaining = okTotp ? null : await consumeBackupCode(user.backupCodes as string[] | null, code);
-      if (!okTotp && !remaining) {
+      // Each spends the code in the same statement that checks it was unspent (auth/secondFactor.ts):
+      // a replayed TOTP code or a backup code raced twice counts as a wrong code.
+      const ok =
+        (await redeemTotp(user.id, user.totpSecret, code)) ||
+        (await redeemBackupCode(user.id, user.backupCodes as string[] | null, code));
+      if (!ok) {
         const next = user.failedAttempts + 1;
         const locked = next >= MAX_FAILED;
         await db
@@ -184,10 +188,6 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
           status: locked ? 429 : 401,
         });
         return reply.code(locked ? 429 : 401).send({ totpRequired: true, error: locked ? 'account locked' : 'invalid code' });
-      }
-      if (remaining) {
-        // A backup code was used — persist the reduced set so it can't be reused.
-        await db.update(schema.users).set({ backupCodes: remaining }).where(eq(schema.users.id, user.id));
       }
     }
 
@@ -291,7 +291,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
     const secret = newSecret();
     const codes = newBackupCodes();
-    await db.update(schema.users).set({ totpSecret: secret, totpEnabled: false, backupCodes: await hashCodes(codes) }).where(eq(schema.users.id, userId));
+    await db.update(schema.users).set({ totpSecret: secret, totpEnabled: false, backupCodes: await hashCodes(codes), totpLastStep: null }).where(eq(schema.users.id, userId));
     const otpauthUrl = otpauthURL(u.email, secret);
     const qr = await QRCode.toDataURL(otpauthUrl);
     return reply.send({ secret, otpauthUrl, qr, backupCodes: codes });
@@ -319,9 +319,11 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     const rows = await db.select({ totpSecret: schema.users.totpSecret, totpEnabled: schema.users.totpEnabled, backupCodes: schema.users.backupCodes }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
     const u = rows[0];
     if (!u?.totpEnabled || !u.totpSecret) return reply.code(400).send({ error: 'not enabled' });
-    const ok = verifyTotp(u.totpSecret, b.data.code) || (await consumeBackupCode(u.backupCodes as string[] | null, b.data.code)) !== null;
+    const ok =
+      (await redeemTotp(userId, u.totpSecret, b.data.code)) ||
+      (await redeemBackupCode(userId, u.backupCodes as string[] | null, b.data.code));
     if (!ok) return reply.code(400).send({ error: 'invalid code' });
-    await db.update(schema.users).set({ totpSecret: null, totpEnabled: false, backupCodes: null }).where(eq(schema.users.id, userId));
+    await db.update(schema.users).set({ totpSecret: null, totpEnabled: false, backupCodes: null, totpLastStep: null }).where(eq(schema.users.id, userId));
     recordAudit({ actorId: userId, action: 'totp_disabled', targetType: 'user', targetId: userId, status: 200 });
     return reply.send({ ok: true });
   });

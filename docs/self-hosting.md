@@ -403,11 +403,19 @@ but use a different one); a shorter value is refused at boot.
   `docker compose exec app npm run rotate-vault-key`). When it reports 0 remaining, remove
   `VAULT_KEY_PREVIOUS` and restart again. It is safe to re-run.
 - **Network policy:** a board admin can restrict a board's secrets to listed IP ranges (office,
-  VPN). The client address comes from `X-Forwarded-For`, so this is only as strong as your reverse
-  proxy: it must **overwrite** that header rather than pass a client's through. Traefik (Dokploy),
-  Caddy and the bundled compose files do by default; nginx needs
-  `proxy_set_header X-Forwarded-For $remote_addr;`. With the app port published directly and no
-  proxy in front, a client can claim any address. If an admin locks everyone out, clear the policy
-  with `DELETE FROM secret_policies WHERE tab_id = '<board id>';`.
+  VPN). The client address is only taken from `X-Forwarded-For` when the request comes from a hop
+  that `TRUST_PROXY` trusts. By default that is any proxy on a private network, so the bundled
+  Caddy setup and Traefik (Dokploy) work as they are, and a client on the internet can't claim an
+  address it doesn't have. Check `TRUST_PROXY` if your setup is different:
+  - **Port published straight to users, no proxy** (the installer's http mode sets this for you):
+    `TRUST_PROXY=false`. Otherwise a client connecting from a private address, such as a machine
+    on the same LAN, can claim any address.
+  - **Proxy on another host:** list its address, e.g. `TRUST_PROXY=203.0.113.10`.
+  - **A trusted proxy must not pass a client's header through as the only entry.** Caddy and
+    Traefik replace it by default. nginx's usual `$proxy_add_x_forwarded_for` appends, which is
+    also fine.
+
+  The address the app sees for you is shown when you edit a board's network policy. If an admin locks everyone out,
+  clear the policy with `DELETE FROM secret_policies WHERE tab_id = '<board id>';`.
 - **One-time links** (share a secret with someone outside Tagwerke) need the app served over HTTPS:
   browsers only expose the encryption API in a secure context.

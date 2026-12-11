@@ -22,15 +22,27 @@ import { db, schema } from '../db/client.ts';
 import { requireAdmin, requireAuth } from '../auth/guard.ts';
 import { grantSudo, sudoActive } from '../auth/session.ts';
 import { verifyPassword } from '../auth/password.ts';
-import { verifyTotp, consumeBackupCode } from '../lib/totp.ts';
+import { redeemTotp, redeemBackupCode } from '../auth/secondFactor.ts';
 import { webauthnRp, setWebauthnChallenge, takeWebauthnChallenge } from '../auth/webauthn.ts';
 import { recordAudit } from '../lib/audit.ts';
 
 const sudoBody = z.object({ password: z.string().optional(), totp: z.string().optional() });
 
-// A step-up checks a password, so it gets the login endpoints' limit. Without one, a stolen session
-// cookie could brute-force its way to a grant.
-const SUDO_RL = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
+// A step-up checks a password, so it is rate-limited. Without one, a stolen session cookie could
+// brute-force its way to a grant. Counted per USER, not per IP: whoever holds the cookie can choose
+// where they connect from, so a per-IP limit is one they can spread out. The `preHandler` hook runs
+// the count after the mount's guard has resolved `req.user`. Ten attempts per quarter hour is far
+// more than a person needs (a passkey step-up is two of them) and caps guessing at ~1,000 a day.
+const SUDO_RL = {
+  config: {
+    rateLimit: {
+      max: 10,
+      timeWindow: '15 minutes',
+      hook: 'preHandler' as const,
+      keyGenerator: (req: FastifyRequest) => `sudo:${req.user?.id ?? req.ip}`,
+    },
+  },
+};
 
 type Guard = (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
 
@@ -66,24 +78,22 @@ function stepUpRoutes(base: string, guard: Guard) {
       // (which fronts role changes, 2FA resets, deactivations) would be weaker than login.
       const hasPassword = !!u.passwordHash;
       const passwordOk = hasPassword && !!b.data.password && (await verifyPassword(u.passwordHash!, b.data.password));
+      const passwordSatisfied = !hasPassword || passwordOk;
 
+      // The code is SPENT here, in the statement that checks it was unspent (auth/secondFactor.ts),
+      // so a code already used — to sign in, or for an earlier step-up — is refused. Only tried once
+      // the password has passed: a wrong password must not burn the user's current code.
       let totpOk = false;
-      if (u.totpEnabled && u.totpSecret && b.data.totp) {
+      if (passwordSatisfied && u.totpEnabled && u.totpSecret && b.data.totp) {
         const code = b.data.totp.trim();
-        totpOk = verifyTotp(u.totpSecret, code);
-        if (!totpOk) {
-          const remaining = await consumeBackupCode(u.backupCodes as string[] | null, code);
-          if (remaining) {
-            await db.update(schema.users).set({ backupCodes: remaining }).where(eq(schema.users.id, userId));
-            totpOk = true;
-          }
-        }
+        totpOk =
+          (await redeemTotp(userId, u.totpSecret, code)) ||
+          (await redeemBackupCode(userId, u.backupCodes as string[] | null, code));
       }
 
       // Each configured factor must be satisfied, and at least one real credential must have
       // been verified (so a no-password/no-TOTP SSO account can't elevate here with nothing —
       // it must use the passkey path below).
-      const passwordSatisfied = !hasPassword || passwordOk;
       const totpSatisfied = !u.totpEnabled || totpOk;
       const ok = passwordSatisfied && totpSatisfied && (passwordOk || totpOk);
 
@@ -110,6 +120,9 @@ function stepUpRoutes(base: string, guard: Guard) {
       const { rpID } = webauthnRp();
       const options = await generateAuthenticationOptions({
         rpID,
+        // A step-up has to re-prove the PERSON, not just that a security key is within reach: an
+        // unattended, unlocked machine with a key plugged in must not be enough. So the
+        // authenticator must check a PIN or biometric.
         userVerification: 'required',
         allowCredentials: creds.map((c) => ({ id: c.credentialId, transports: (c.transports as AuthenticatorTransportFuture[] | null) ?? undefined })),
       });
@@ -143,7 +156,7 @@ function stepUpRoutes(base: string, guard: Guard) {
             counter: cred.counter,
             transports: (cred.transports as AuthenticatorTransportFuture[] | null) ?? undefined,
           },
-          requireUserVerification: true,
+          requireUserVerification: true, // see `userVerification: 'required'` in the options above
         });
       } catch {
         return reply.code(401).send({ error: 'verification failed' });

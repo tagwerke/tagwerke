@@ -2,11 +2,11 @@
 //
 // Built on node:net's BlockList, so there is no hand-rolled address parsing to get wrong.
 //
-// The address checked is Fastify's `req.ip`, which (trustProxy: true in index.ts) is taken from
-// X-Forwarded-For. Behind a proxy that overwrites that header (Traefik/Dokploy's default, Caddy,
-// nginx with `proxy_set_header X-Forwarded-For $remote_addr`) it is the real client. With the app
-// published directly and NO proxy in front, a client can write that header itself, and a network
-// policy is then only as strong as the client's honesty — docs/self-hosting.md says so.
+// The address checked is Fastify's `req.ip`. X-Forwarded-For is only believed from the hops
+// TRUST_PROXY names (lib/trustProxy.ts; by default proxies on private networks), so a client on the
+// internet cannot write its own address. The remaining trust is in the operator's setting: a proxy
+// that is trusted but passes a client's header through unchanged, or a direct-exposure setup that
+// trusts more than it should, still lets a client choose — docs/self-hosting.md says so.
 
 import { BlockList, isIP } from 'node:net';
 

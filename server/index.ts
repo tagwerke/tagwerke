@@ -47,6 +47,7 @@ import { startSecretLinkSweep } from './jobs/secretLinks.ts';
 import { mailStatus, verifyEmailTransport } from './lib/email.ts';
 import { blobstore, missingConfig } from './lib/blobstore.ts';
 import { vaultStatus } from './lib/vault.ts';
+import { trustProxySetting } from './lib/trustProxy.ts';
 
 const PORT = Number(process.env.PORT ?? 5174);
 // Bind all interfaces by default so the container is reachable; override with HOST.
@@ -56,9 +57,15 @@ const isProd = process.env.NODE_ENV === 'production';
 const secret = process.env.SESSION_SECRET;
 if (!secret) throw new Error('SESSION_SECRET is not set.');
 
-// trustProxy: behind Dokploy/Traefik, derive client IP + protocol from
-// X-Forwarded-* so rate-limiting keys on the real IP and cookies behave.
-const app = Fastify({ logger: true, trustProxy: true });
+// Which hops may set the client IP + protocol via X-Forwarded-* (lib/trustProxy.ts). By default
+// only proxies on private networks (Caddy, Traefik/Dokploy in the same compose project), so a client
+// cannot pick its own `req.ip` — which every rate limit and the board-secrets network policy rely on.
+const trust = trustProxySetting(process.env.TRUST_PROXY);
+const app = Fastify({ logger: true, trustProxy: trust.value });
+app.log.info(`client addresses: trusting X-Forwarded-For from ${trust.describe}`);
+if (trust.value === true) {
+  app.log.warn('TRUST_PROXY=true trusts X-Forwarded-For from anyone — safe only if every request passes through a proxy that overwrites it');
+}
 
 // Apply pending migrations before serving. Idempotent; safe to run each boot.
 try {
